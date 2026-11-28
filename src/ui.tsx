@@ -1,4 +1,4 @@
-import { careers, careerRank, publicJob, careerDefinition } from '../supabase/functions/_shared/careers';
+import { careers, careerRank, publicJob, publicJobs, careerDefinition } from '../supabase/functions/_shared/careers';
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import {
   ArrowDownLeft, ArrowRight, ArrowUp, BedDouble, BookOpen, BriefcaseBusiness, Check,
