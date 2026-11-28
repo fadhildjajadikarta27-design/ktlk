@@ -1,0 +1,13 @@
+node_modules/
+dist/
+dist-telegram/
+.trial-tools/
+test-results/
+playwright-report/
+.env
+.env.local
+.supabase-cli/
+supabase/.branches/
+supabase/.temp/
+supabase/functions/.env*
+!supabase/functions/.env.example

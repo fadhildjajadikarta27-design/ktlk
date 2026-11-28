@@ -1,0 +1,96 @@
+import { expect, type Page } from '@playwright/test';
+import { stations, taskData, type State } from '../../supabase/functions/_shared/game';
+
+async function objective(page: Page, title: string, keyboard = false) {
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toBeHidden();
+  const quest = page.locator('.quest');
+  if (await quest.getByRole('button', { name: 'Arahkan', exact: true }).isVisible()) {
+    await quest.getByRole('button', { name: 'Arahkan', exact: true }).click();
+  }
+  if (keyboard) {
+    await expect(page.locator('.near-button')).toContainText(title);
+    await page.keyboard.press('e');
+  } else {
+    const interact = quest.getByRole('button', { name: 'Interaksi', exact: true });
+    await expect(interact).toBeVisible();
+    await interact.click();
+  }
+  await expect(dialog.getByRole('heading', { name: title, exact: true })).toBeVisible();
+  return dialog;
+}
+
+export async function playFirstDay(page: Page, readState: () => Promise<State | undefined>, capture?: (name: string) => Promise<void>) {
+  await expect(page.getByTestId('world').locator('canvas')).toBeVisible();
+  await expect(page.getByTestId('location')).toHaveText('Kos Melati');
+  await expect(page.getByTestId('balance')).toHaveText('KC 500.000');
+  await capture?.('01-kos-desktop');
+  await page.keyboard.down('d');
+  await expect.poll(async () => (await readState())?.tutorial.moved).toBe(true);
+  await page.keyboard.up('d');
+  await (await objective(page, 'Keluar', true)).getByRole('button', { name: 'Keluar ke kampung' }).click();
+  await expect(page.getByTestId('location')).toHaveText('Kampung Melati');
+  await expect.poll(async () => (await readState())?.location).toEqual({ map: 'district', x: 20, y: 21 });
+  if (capture) {
+    await page.waitForTimeout(250);
+    await capture('02-kampung-desktop');
+  }
+  await (await objective(page, 'Pak Damar')).getByRole('button', { name: 'Tutup' }).click();
+  await page.keyboard.press('p');
+  await expect(page.getByRole('dialog').getByRole('heading', { name: 'Ponsel' })).toBeVisible();
+  await expect.poll(async () => (await readState())?.tutorial.phone).toBe(true);
+  await page.getByRole('dialog').getByRole('button', { name: 'Tutup' }).click();
+  await (await objective(page, 'Bursa Kerja')).getByRole('button', { name: 'Masuk', exact: true }).click();
+  await expect(page.getByTestId('location')).toHaveText('Bursa Kerja');
+  const apply = await objective(page, 'Daftar Lowongan');
+  await apply.getByRole('button', { name: 'Lamar pekerjaan' }).click();
+  await expect(apply.getByText('Lamaran diterima oleh Bu Sari')).toBeVisible();
+  await apply.getByRole('button', { name: 'Menuju Warung Bu Sari' }).click();
+  await (await objective(page, 'Keluar')).getByRole('button', { name: 'Keluar ke kampung' }).click();
+  await (await objective(page, 'Warung Bu Sari')).getByRole('button', { name: 'Masuk', exact: true }).click();
+  await expect(page.getByTestId('location')).toHaveText('Warung Bu Sari');
+  await (await objective(page, 'Mulai Shift')).getByRole('button', { name: 'Mulai bekerja' }).click();
+  await expect(page.getByRole('progressbar', { name: 'Energi' })).toHaveAttribute('value', '85');
+  const labels = ['Pesanan', 'Rak Bahan', 'Meja Siap', 'Meja Saji', 'Kasir', 'Stok Belakang'];
+  for (const [ordinal, station] of stations.entries()) {
+    const dialog = await objective(page, labels[ordinal]);
+    const shift = (await readState())!.shift!;
+    expect(stations[shift.ordinal]).toBe(station);
+    if (ordinal === 0) await capture?.('03-shift-desktop');
+    await dialog.getByRole('button', { name: taskData(shift).correct, exact: true }).click();
+  }
+  await expect(page.getByTestId('balance')).toHaveText('KC 575.000');
+  const food = await objective(page, 'Beli Makanan');
+  await food.getByRole('button', { name: 'Beli dan makan' }).click();
+  await expect(page.getByTestId('balance')).toHaveText('KC 560.000');
+  await (await objective(page, 'Keluar')).getByRole('button', { name: 'Keluar ke kampung' }).click();
+  await (await objective(page, 'Toko Rona')).getByRole('button', { name: 'Masuk', exact: true }).click();
+  await expect(page.getByTestId('location')).toHaveText('Toko Rona');
+  const product = await objective(page, 'Tas Kanvas Melati');
+  await product.getByLabel('Varian').selectOption('forest');
+  await product.getByLabel('Jumlah').fill('2');
+  await product.getByRole('button', { name: 'Lihat estimasi demo' }).click();
+  const checkout = page.getByRole('dialog');
+  await expect(checkout.getByText('Rp 193.000')).toBeVisible();
+  await checkout.getByRole('button', { name: 'Lihat QRIS demo' }).click();
+  await expect(checkout.getByText('SIMULASI · TIDAK DAPAT DIBAYAR')).toBeVisible();
+  await expect(checkout.getByRole('img', { name: /tidak dapat digunakan/ })).toBeVisible();
+  const before = (await readState())!;
+  await page.keyboard.down('w');
+  await page.waitForTimeout(1200);
+  await page.keyboard.up('w');
+  expect(await readState()).toMatchObject({ active: before.active, location: before.location });
+  await capture?.('04-qris-desktop');
+  await checkout.getByRole('button', { name: 'Kembali ke permainan' }).click();
+  await expect(page.getByTestId('balance')).toHaveText('KC 560.000');
+  await (await objective(page, 'Keluar')).getByRole('button', { name: 'Keluar ke kampung' }).click();
+  await (await objective(page, 'Kos Melati')).getByRole('button', { name: 'Masuk', exact: true }).click();
+  await (await objective(page, 'Tempat Tidur')).getByRole('button', { name: 'Tidur sampai pagi' }).click();
+  await expect(page.getByRole('progressbar', { name: 'Energi' })).toHaveAttribute('value', '100');
+  await page.reload();
+  await expect(page.getByTestId('location')).toHaveText('Kos Melati');
+  await expect(page.getByTestId('balance')).toHaveText('KC 560.000');
+  const saved = (await readState())!;
+  expect(saved.ledger.filter(({ reason }) => reason === 'wage')).toEqual([expect.objectContaining({ delta: 75000 })]);
+  expect(saved.tutorial).toMatchObject({ paid: true, ate: true, slept: true, viewed: true, home: true });
+}

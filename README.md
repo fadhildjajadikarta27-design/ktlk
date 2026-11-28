@@ -45,4 +45,3 @@ The browser demo runs on localhost. [Phase 2 sign-in and server saves](docs/PHAS
 - [Architecture and decision log](docs/PHASE-1.md)
 - [Verification report and screenshots](docs/VERIFICATION.md)
 - [Asset provenance](docs/ASSETS.md)
-
