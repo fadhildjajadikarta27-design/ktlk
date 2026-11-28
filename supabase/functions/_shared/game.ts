@@ -1,3 +1,4 @@
+import { careerRank, type CareerProgress, type CareerId } from './careers.ts';
 import { type Location, type World, type WorldObject, canStep, inRange, walkable } from './world.ts';
 
 export const rules = {
@@ -26,6 +27,7 @@ export function validCharacterName(name: string): boolean {
 }
 export interface State {
   character?: Character;
+  careers?: Partial<Record<CareerId, CareerProgress>>;
   schema: 1; version: number; location: Location; active: number; clock: number; energy: number;
   satiety: number; happiness: number; reputation: number; balance: number; ledger: LedgerEntry[];
   rentDue: number; application: 'none' | 'accepted'; shift: Shift | null; cooldown: number;
@@ -93,6 +95,9 @@ export function scoreShift(tasks: number, mistakes: number) {
 function settle(state: State, now: number, status: 'completed' | 'expired') {
   const shift = state.shift!;
   const score = scoreShift(shift.ordinal, shift.mistakes);
+  const priorCareer = state.careers?.shopkeeper ?? { xp: 0, shifts: 0 };
+  score.wage = Math.floor(score.wage * careerRank(priorCareer.xp).multiplier);
+  state.careers = { ...state.careers, shopkeeper: { xp: priorCareer.xp + score.xp, shifts: priorCareer.shifts + Number(status === 'completed') } };
   const daily = state.ledger.filter(({ reason, at }) => reason === 'wage' && at > now - 86400000)
     .reduce((sum, entry) => sum + entry.delta, 0);
   const wage = Math.min(score.wage, Math.max(0, rules.dailyCap - daily));

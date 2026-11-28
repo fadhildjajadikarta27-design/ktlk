@@ -1,3 +1,4 @@
+import { careers, careerRank } from '../supabase/functions/_shared/careers';
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import {
   ArrowDownLeft, ArrowRight, ArrowUp, BedDouble, BookOpen, BriefcaseBusiness, Check,
@@ -275,6 +276,11 @@ export function App({ world, session, persistent }: { world: World; session: Gam
     unlockAudio();
     sound('click', state.preferences.sound);
     setIssue('');
+    if (object.kind === 'portal') {
+      if (object.key === nav) setNav(undefined);
+      void execute({ type: 'interact', object: object.key, action: 'enter' });
+      return;
+    }
     if (object.kind === 'product') {
       const product = products.find(({ id }) => id === object.product);
       if (product) {
@@ -337,7 +343,11 @@ export function App({ world, session, persistent }: { world: World; session: Gam
 
   function phoneBody(tab: Tab) {
     switch (tab) {
-      case 'Kerja': return jobCard();
+      case 'Kerja': return <>{jobCard()}<h3>Karier di Kotaloka</h3><div className="list">{careers.map(job => {
+        const progress = state.careers?.[job.id] ?? {xp:0,shifts:0};
+        const rank = careerRank(progress.xp);
+        return <div className="info" key={job.id}><strong>{job.name}</strong><p>{job.id === 'shopkeeper' ? rank.title + ' · Lv. ' + rank.level + ' · ' + progress.xp + ' XP' : 'Belum tersedia · ekspansi distrik'}</p><small>{kc(Math.floor(job.wage * rank.multiplier))} / shift · {job.duration/60} menit</small></div>;
+      })}</div></>
       case 'Peta': return <><div className="map-preview"><MiniMap state={state} mode="large" /></div><div className="list">{districts.map(({ key, label, icon: Icon, type }) =>
         <button className="list-row" key={key} onClick={() => guide(key)}><span className="square"><Icon size={18} /></span><span><strong>{label}</strong><small>{type}</small></span><ChevronRight size={17} /></button>)}</div></>;
       case 'Pasar': return shop();
