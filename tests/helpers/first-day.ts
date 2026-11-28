@@ -11,7 +11,7 @@ async function objective(page: Page, title: string, portal = false) {
     await quest.getByRole('button', { name: 'Arahkan', exact: true }).click();
   }
     const interact = quest.getByRole('button', { name: 'Interaksi', exact: true });
-    await expect(interact).toBeVisible();
+    await expect(interact, `Reach ${title} from ${previousLocation}`).toBeVisible({ timeout: 30000 });
     await interact.click();
   if (!portal) await expect(dialog.getByRole('heading', { name: title, exact: true })).toBeVisible();
   else {

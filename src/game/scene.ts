@@ -334,8 +334,10 @@ export class Neighborhood extends Phaser.Scene {
       }
     }
     if (this.next) {
-      this.animationTime += Math.min(delta, 40);
-      this.next.elapsed = Math.min(this.next.duration, this.next.elapsed + Math.min(delta, 40));
+      // Keep travel responsive on slower Telegram WebViews without skipping tile validation.
+      const frameTime = Math.min(delta, 100);
+      this.animationTime += frameTime;
+      this.next.elapsed = Math.min(this.next.duration, this.next.elapsed + frameTime);
       const { from, to, elapsed } = this.next;
       const t = elapsed / this.next.duration;
       this.paintPlayer({ x: Phaser.Math.Linear(from.x, to.x, t), y: Phaser.Math.Linear(from.y, to.y, t) }, t < 1);
