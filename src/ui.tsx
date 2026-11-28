@@ -1,4 +1,4 @@
-import { careers, careerRank } from '../supabase/functions/_shared/careers';
+import { careers, careerRank, publicJob, careerDefinition } from '../supabase/functions/_shared/careers';
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import {
   ArrowDownLeft, ArrowRight, ArrowUp, BedDouble, BookOpen, BriefcaseBusiness, Check,
@@ -7,7 +7,7 @@ import {
 } from 'lucide-react';
 import { type GameSession } from './domain/backend';
 import { idr, kc, merchant, products, type Quote } from './domain/catalog';
-import { day, rentGraceLeft, rules, stations, taskData, timeLabel, type Action, type State } from '../supabase/functions/_shared/game';
+import { day, rentGraceLeft, rules, shiftStation, shiftLength, shiftDuration, taskData, type Station, timeLabel, type Action, type State } from '../supabase/functions/_shared/game';
 import { unlockAudio, sound } from './game/audio';
 import { Neighborhood, startGame } from './game/scene';
 import { connectTelegram } from './game/telegram';
@@ -42,7 +42,7 @@ const dialogue: Record<string, string> = {
 function goal(state: State): { title: string; detail: string; key?: string; stage: string } {
   if (state.shift) {
     const data = taskData(state.shift);
-    return { title: data.title, detail: data.clue, key: stations[state.shift.ordinal], stage: 'SHIFT WARUNG · ' + (state.shift.ordinal + 1) + ' / 6' };
+    return { title: data.title, detail: data.clue, key: shiftStation(state.shift), stage: 'SHIFT · ' + (state.shift.ordinal + 1) + ' / ' + shiftLength(state.shift) };
   }
   const t = state.tutorial;
   const stage = 'HARI PERTAMA';
@@ -152,7 +152,7 @@ export function App({ world, session, persistent }: { world: World; session: Gam
   const interaction = useRef<(object: WorldObject) => void>(() => undefined);
   const objective = goal(state);
   const chosen = waypoint(world, state.location.map, nav ?? objective.key ?? '');
-  const countdown = state.shift ? Math.max(0, Math.ceil(rules.shiftDuration - (state.active - state.shift.started))) : undefined;
+  const countdown = state.shift ? Math.max(0, Math.ceil(shiftDuration(state.shift) - (state.active - state.shift.started))) : undefined;
   const completed = state.tutorial.home && state.tutorial.ate && state.tutorial.slept && state.tutorial.paid && state.tutorial.viewed;
   const remainingRest = state.restUntil === null ? null : Math.ceil(state.restUntil - state.active);
   const grace = rentGraceLeft(state);
@@ -312,7 +312,7 @@ export function App({ world, session, persistent }: { world: World; session: Gam
   async function finishTask(object: WorldObject, answer: string) {
     const shift = state.shift;
     if (!shift) return;
-    const next = await execute({ type: 'task', station: object.key as typeof stations[number], choice: answer, shift: shift.id, ordinal: shift.ordinal });
+    const next = await execute({ type: 'task', station: object.key as Station, choice: answer, shift: shift.id, ordinal: shift.ordinal });
     if (!next) return;
     const outcome = next.lastShift;
     if (outcome) {
@@ -346,7 +346,7 @@ export function App({ world, session, persistent }: { world: World; session: Gam
       case 'Kerja': return <>{jobCard()}<h3>Karier di Kotaloka</h3><div className="list">{careers.map(job => {
         const progress = state.careers?.[job.id] ?? {xp:0,shifts:0};
         const rank = careerRank(progress.xp);
-        return <div className="info" key={job.id}><strong>{job.name}</strong><p>{job.id === 'shopkeeper' ? rank.title + ' · Lv. ' + rank.level + ' · ' + progress.xp + ' XP' : 'Belum tersedia · ekspansi distrik'}</p><small>{kc(Math.floor(job.wage * rank.multiplier))} / shift · {job.duration/60} menit</small></div>;
+        return <div className="info" key={job.id}><strong>{job.name}</strong><p>{rank.title + ' · Lv. ' + rank.level + ' · ' + progress.xp + ' XP'}</p><small>{kc(Math.floor(job.wage * rank.multiplier))} / shift · {job.duration/60} menit</small><button className="secondary wide" onClick={()=>guide(job.id==='shopkeeper'?'work':'work-'+job.id)}>Menuju lokasi</button></div>;
       })}</div></>
       case 'Peta': return <><div className="map-preview"><MiniMap state={state} mode="large" /></div><div className="list">{districts.map(({ key, label, icon: Icon, type }) =>
         <button className="list-row" key={key} onClick={() => guide(key)}><span className="square"><Icon size={18} /></span><span><strong>{label}</strong><small>{type}</small></span><ChevronRight size={17} /></button>)}</div></>;
@@ -385,15 +385,15 @@ export function App({ world, session, persistent }: { world: World; session: Gam
       case 'npc': return <><div className="info"><p>“{dialogue[object.key]}”</p></div>{object.key === 'sari' && jobCard(object)}
         {object.key === 'recruiter' && <button className="primary wide" onClick={() => guide('job-desk')}>Lihat meja lowongan <ArrowRight size={17} /></button>}</>;
       case 'jobs': return jobCard(object);
-      case 'work': return <><p>Kerjakan pesanan, siapkan makanan, dan isi kembali stok. Datangi stasiun yang ditunjukkan pada setiap tugas.</p>
+      case 'work': { const job = publicJob(object.key.replace(/^work-/,'')); if (job) return <><p>{job.place} · {careerDefinition(job.id)?.name}</p><div className="job-meta"><span>{kc(careerDefinition(job.id)!.wage)}</span><span>{careerDefinition(job.id)!.duration/60} menit</span></div><button className="primary wide" disabled={busy || !!state.shift || state.cooldown>state.active} onClick={()=>command('start','Shift dimulai.')}>Mulai bekerja</button></>; return <><p>Kerjakan pesanan, siapkan makanan, dan isi kembali stok. Datangi stasiun yang ditunjukkan pada setiap tugas.</p>
         <div className="job-meta"><span>{kc(rules.shiftWage)} maks.</span><span>4 menit aktif</span><span>−15 energi</span></div>
         {state.application === 'accepted' ?
           <button className="primary wide" disabled={busy || state.cooldown > state.active} onClick={() => command('start', 'Shift dimulai. Temui pelanggan di area pesanan.')}>{state.cooldown > state.active ? 'Jeda shift ' + Math.ceil(state.cooldown - state.active) + ' dtk' : 'Mulai bekerja'} <Play size={16} /></button> :
-          <button className="primary wide" onClick={() => guide('job-desk')}>Cari lowongan dulu <ArrowRight size={16} /></button>}</>;
+          <button className="primary wide" onClick={() => guide('job-desk')}>Cari lowongan dulu <ArrowRight size={16} /></button>}</>; }
       case 'station': {
         if (!state.shift || stations[state.shift.ordinal] !== object.key) return <p>Stasiun ini digunakan saat shift aktif.</p>;
         const task = taskData(state.shift);
-        return <><div className="job-meta"><span>Tugas {state.shift.ordinal + 1}/6</span><span>{task.title}</span><span>{countdown} dtk tersisa</span></div><p>{task.clue}</p>
+        return <><div className="job-meta"><span>Tugas {state.shift.ordinal + 1}/{shiftLength(state.shift)}</span><span>{task.title}</span><span>{countdown} dtk tersisa</span></div><p>{task.clue}</p>
           <div className="list">{task.options.map((option) => <button key={option} className="list-row" disabled={busy} onClick={() => void finishTask(object, option)}>{option}<ChevronRight size={16} /></button>)}</div></>;
       }
       case 'food': return <><p>Nasi telur hangat memulihkan hingga 35 poin kenyang.</p><div className="job-meta"><span>Kenyang {state.satiety}/100</span><span>{kc(rules.foodPrice)}</span></div>
@@ -430,7 +430,7 @@ export function App({ world, session, persistent }: { world: World; session: Gam
         <button className="quest-label" onClick={() => setCollapsed(!collapsed)} aria-expanded={!collapsed}><span><Target size={16} /> {objective.stage}</span><ChevronRight size={16} /></button>
         <div className="quest-body">
           <h3>{objective.title}</h3><p>{objective.detail}</p>
-          {countdown !== undefined && <div className="shift-progress"><span>{Math.floor(countdown / 60)}:{String(countdown % 60).padStart(2, '0')}</span><progress aria-label="Sisa waktu shift" max={rules.shiftDuration} value={countdown} /></div>}
+          {countdown !== undefined && <div className="shift-progress"><span>{Math.floor(countdown / 60)}:{String(countdown % 60).padStart(2, '0')}</span><progress aria-label="Sisa waktu shift" max={state.shift ? shiftDuration(state.shift) : rules.shiftDuration} value={countdown} /></div>}
           <button className="quest-action" onClick={follow}><span><LocateFixed size={15} /> {chosen ? inRange(world[state.location.map], state.location, chosen) ? 'Interaksi' : 'Arahkan' : 'Buka misi'}</span><ArrowRight size={16} /></button>
         </div>
       </aside>

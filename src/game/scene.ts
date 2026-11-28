@@ -1,6 +1,6 @@
 import Phaser from 'phaser';
 import type { GameSession } from '../domain/backend';
-import { stations } from '../../supabase/functions/_shared/game';
+import { shiftStation } from '../../supabase/functions/_shared/game';
 import { groundTexture, objectSprite, personTexture } from './art';
 import { sound, unlockAudio } from './audio';
 import { approach, canStep, inRange, pathfind, project, recover, samePoint, unproject, type MapData, type Point, type World, type WorldObject } from '../../supabase/functions/_shared/world';
@@ -186,7 +186,7 @@ export class Neighborhood extends Phaser.Scene {
     for (const pin of this.pins) {
       const { key, kind } = pin.object;
       const focus = key === this.selected || key === this.intent?.key || key === this.near?.key;
-      const show = kind === 'station' ? !!next && key === stations[next.ordinal] : kind === 'work' || kind === 'food' ? !next : true;
+      const show = kind === 'station' ? !!next && key === shiftStation(next) : kind === 'work' || kind === 'food' ? !next : true;
       pin.visual.setVisible(show);
       const social = kind === 'portal' && this.map.id === 'district';
       pin.label.setVisible(focus || social);
@@ -289,7 +289,7 @@ export class Neighborhood extends Phaser.Scene {
   private updateNear() {
     const relevant = this.session.get().shift;
     const eligible = (object: WorldObject) => {
-      if (object.kind === 'station') return !!relevant && stations[relevant.ordinal] === object.key;
+      if (object.kind === 'station') return !!relevant && shiftStation(relevant) === object.key;
       if (relevant && (object.kind === 'work' || object.kind === 'food')) return false;
       return true;
     };

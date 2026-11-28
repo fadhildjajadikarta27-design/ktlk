@@ -1,3 +1,4 @@
+import { publicJobs } from './careers.ts';
 export const mapIds = ['kos', 'district', 'job', 'warung', 'store'] as const;
 export type MapId = typeof mapIds[number];
 export type Point = { x: number; y: number };
@@ -150,6 +151,11 @@ export function expandDistrict(old: MapData): MapData {
     const edge = x<2 || y<2 || x>=size-2 || y>=size-2;
     ground[i] = edge ? 9 : road ? 3 : sidewalk ? 4 : (x*7+y*3)%9<3 ? 2 : 1;
     blocked[i] = Number(edge);
+  }
+  for (const job of publicJobs) {
+    for(let dy=0;dy<6;dy++) for(let dx=0;dx<8;dx++) ground[(job.y+dy)*size+job.x+dx]=4;
+    actions.push({id:id++,kind:'work',key:'work-'+job.id,label:job.place,x:job.x,y:job.y});
+    job.tasks.forEach((task,i)=>actions.push({id:id++,kind:'station',key:'career-'+job.id+'-'+i,label:task.title,x:job.x+2+i*2,y:job.y+3}));
   }
   // Reserve separated storefront plots; no fictional merchant is represented as a real brand.
   for (let y=61;y<=173;y+=16) for(let x=61;x<=173;x+=16) {
