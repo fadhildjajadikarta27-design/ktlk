@@ -1,3 +1,4 @@
+import { parseCommand } from '../supabase/functions/kotaloka/command';
 import { publicJobs, careerDefinition } from '../supabase/functions/_shared/careers';
 import { readFileSync } from 'node:fs';
 import { beforeEach, describe, expect, it } from 'vitest';
@@ -220,6 +221,8 @@ describe('V2 city and public careers', () => {
       expect(state.shift?.career).toBe(job.id);
       expect(()=>command({type:'task',station:shiftStation(state.shift!),choice:taskData(state.shift!).correct,shift:shiftId,ordinal:0},'far')).toThrow('Dekati');
       const length=shiftLength(state.shift!);
+      const first=state.shift!;
+      expect(()=>command({type:'task',station:shiftStation(first),choice:taskData(first).correct,shift:shiftId,ordinal:1},'out-of-order')).toThrow('sudah berubah');
       for(let i=0;i<length;i++){
         const shift=state.shift!;
         const station=shiftStation(shift);
@@ -229,7 +232,21 @@ describe('V2 city and public careers', () => {
       }
       expect(state.balance).toBe(500000+careerDefinition(job.id)!.wage);
       expect(state.careers?.[job.id]).toEqual({xp:60,shifts:1});
+      const settled=state;
+      expect(()=>command({type:'task',station:`career-${job.id}-${length-1}`,choice:'retry',shift:shiftId,ordinal:length-1},'replay')).toThrow('sudah berubah');
+      expect(state).toBe(settled);
       expect(state.ledger.filter(e=>e.reason==='wage')).toHaveLength(1);
     });
   }
+});
+
+describe('career command validation',()=> {
+  const requestId='a0000000-0000-4000-8000-000000000001';
+  const shift='a0000000-0000-4000-8000-000000000002';
+  const parse=(station:string,ordinal:number)=>parseCommand({requestId,expectedVersion:0,action:{type:'task',station,ordinal,shift,choice:'test'}});
+  it('accepts valid stations for all public careers and rejects unknown station keys',()=> {
+    for(const job of publicJobs) for(let i=0;i<job.tasks.length;i++) expect(parse('career-'+job.id+'-'+i,i)).toBeDefined();
+    for(const station of ['career-unknown-0','career-cleaning-3','merchant-plot-61-61']) expect(parse(station,0)).toBeUndefined();
+    expect(parse('career-cleaning-0',-1)).toBeUndefined();
+  });
 });

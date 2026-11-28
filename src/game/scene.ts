@@ -93,7 +93,7 @@ export class Neighborhood extends Phaser.Scene {
     const point = project(this.position.x, this.position.y);
     this.player = this.add.image(point.x, point.y, personTexture(this, state.character?.gender === 'female' ? 'player-female' : 'player')).setOrigin(.5, 68 / 76);
     this.group.add(this.player);
-    this.pins = this.map.actions.map((object) => this.addPin(object));
+    this.pins = this.map.actions.filter(object => !object.key.startsWith('merchant-plot-')).map((object) => this.addPin(object));
     this.paintPlayer(this.position, false);
     this.fit();
     this.updateTerrainChunks();
@@ -289,6 +289,7 @@ export class Neighborhood extends Phaser.Scene {
   private updateNear() {
     const relevant = this.session.get().shift;
     const eligible = (object: WorldObject) => {
+      if (object.key.startsWith('merchant-plot-')) return false;
       if (object.kind === 'station') return !!relevant && shiftStation(relevant) === object.key;
       if (relevant && (object.kind === 'work' || object.kind === 'food')) return false;
       return true;
