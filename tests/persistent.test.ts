@@ -60,6 +60,17 @@ describe('Telegram sessions and Postgres saves', () => {
     expect((await post('/auth/telegram', { initData: signedLaunch(71) }, { Origin: 'https://outside.example' })).status).toBe(403);
   });
 
+  it('does not spend the legitimate login budget on unsigned requests', async () => {
+    let calls = 0;
+    const guarded = createHandler({ world, token: testToken, origin, rpc: async () => { calls++; throw new Error('Unexpected RPC'); } });
+    const response = await guarded(new Request(api + '/auth/telegram', {
+      method: 'POST', headers: { 'Content-Type': 'application/json', Origin: origin },
+      body: JSON.stringify({ initData: 'auth_date=0&hash=' + 'a'.repeat(64) }),
+    }));
+    expect(response.status).toBe(401);
+    expect(calls).toBe(0);
+  });
+
   it('scopes reads and commands to the session and its signed launch', async () => {
     const first = await signIn(signedLaunch(81));
     const second = await signIn(signedLaunch(82));

@@ -1,4 +1,5 @@
-import { type Location, type World, type WorldObject, distance, inRange, walkable } from './world.ts';
+import { careerDefinition, publicJob, careerRank, type CareerProgress, type CareerId } from './careers.ts';
+import { type Location, type World, type WorldObject, canStep, inRange, walkable } from './world.ts';
 
 export const rules = {
   startingKC: 500000, foodPrice: 15000, day: 1800, hungerPeriod: 300, hungerDrop: 5,
@@ -12,15 +13,24 @@ export const orders = [
   { name: 'Roti Bakar', ingredient: 'Roti & selai', price: 10000, stock: 'Roti' },
 ] as const;
 export const stations = ['order', 'retrieve', 'prepare', 'serve', 'checkout', 'restock'] as const;
-export type Station = typeof stations[number];
+export type Station = typeof stations[number] | `career-${CareerId}-${number}`;
+export function shiftStation(shift: Shift): Station { return shift.career && shift.career !== 'shopkeeper' ? `career-${shift.career}-${shift.ordinal}` : stations[shift.ordinal]; }
+export function shiftLength(shift: Shift) { return publicJob(shift.career)?.tasks.length ?? stations.length; }
+export function shiftDuration(shift: Shift) { return careerDefinition(shift.career)?.duration ?? rules.shiftDuration; }
 
 export interface Shift {
-  id: string; seed: number; started: number; ordinal: number; mistakes: number;
+  id: string; seed: number; started: number; ordinal: number; mistakes: number; career?: CareerId;
 }
 export interface LedgerEntry {
   id: string; reason: 'grant' | 'wage' | 'food' | 'rent'; delta: number; after: number; at: number;
 }
+export type Character = { name: string; gender: 'male' | 'female' };
+export function validCharacterName(name: string): boolean {
+  return name === name.trim() && /^[\p{L}\p{M}\p{N}][\p{L}\p{M}\p{N} .'-]{1,23}$/u.test(name);
+}
 export interface State {
+  character?: Character;
+  careers?: Partial<Record<CareerId, CareerProgress>>;
   schema: 1; version: number; location: Location; active: number; clock: number; energy: number;
   satiety: number; happiness: number; reputation: number; balance: number; ledger: LedgerEntry[];
   rentDue: number; application: 'none' | 'accepted'; shift: Shift | null; cooldown: number;
@@ -30,6 +40,7 @@ export interface State {
   preferences: { reducedMotion: boolean; sound: boolean };
 }
 export type Action =
+  | { type: 'character'; name: string; gender: Character['gender'] }
   | { type: 'step'; location: Location }
   | { type: 'tick'; seconds: number }
   | { type: 'interact'; object: string; action: 'enter' | 'talk' | 'apply' | 'start' | 'buy' | 'meal' | 'rest' | 'sleep' | 'inspect' }
@@ -57,6 +68,8 @@ export function timeLabel(state: State): string {
 }
 
 export function taskData(shift: Shift) {
+  const job = publicJob(shift.career);
+  if (job) { const task = job.tasks[shift.ordinal]; return {...task, options: [...task.options].sort((a,b)=> ((a.length+shift.seed)%7)-((b.length+shift.seed)%7))}; }
   const order = orders[shift.seed % orders.length];
   const steps = [
     { title: 'Catat pesanan', clue: 'Pelanggan memesan ' + order.name + '.', correct: order.name, options: orders.map((item) => item.name) },
@@ -87,6 +100,14 @@ export function scoreShift(tasks: number, mistakes: number) {
 function settle(state: State, now: number, status: 'completed' | 'expired') {
   const shift = state.shift!;
   const score = scoreShift(shift.ordinal, shift.mistakes);
+  const career = shift.career ?? 'shopkeeper';
+  const definition = careerDefinition(career)!;
+  const quality = Math.max(75,100-shift.mistakes*5);
+  score.wage = Math.floor(definition.wage * shift.ordinal * quality / (shiftLength(shift)*100));
+  score.xp = Math.floor(rules.shiftXP * shift.ordinal * quality / (shiftLength(shift)*100));
+  const priorCareer = state.careers?.[career] ?? { xp: 0, shifts: 0 };
+  score.wage = Math.floor(score.wage * careerRank(priorCareer.xp).multiplier);
+  state.careers = { ...state.careers, [career]: { xp: priorCareer.xp + score.xp, shifts: priorCareer.shifts + Number(status === 'completed') } };
   const daily = state.ledger.filter(({ reason, at }) => reason === 'wage' && at > now - 86400000)
     .reduce((sum, entry) => sum + entry.delta, 0);
   const wage = Math.min(score.wage, Math.max(0, rules.dailyCap - daily));
@@ -127,14 +148,15 @@ function interact(state: State, action: Extract<Action, { type: 'interact' }>, o
       state.application = 'accepted';
       return;
     case 'start':
-      if (object.key !== 'work') break;
-      if (state.application !== 'accepted') throw new Error('Daftar lowongan terlebih dahulu.');
+      const job = publicJob(object.key.replace(/^work-/,''));
+      if (object.key !== 'work' && (!job || object.key !== 'work-'+job.id)) break;
+      if (!job && state.application !== 'accepted') throw new Error('Daftar lowongan terlebih dahulu.');
       if (state.shift) throw new Error('Shift masih berjalan.');
       if (state.cooldown > state.active) throw new Error('Tunggu jeda sebelum shift berikutnya.');
       if (state.energy < rules.shiftEnergy || state.satiety < 15) throw new Error('Isi energi dan satietas sebelum bekerja.');
       state.energy -= rules.shiftEnergy;
       state.lastShift = null;
-      state.shift = { id, seed: state.shifts + state.ledger.filter((entry) => entry.reason === 'wage').length * 2 + Math.floor(state.active), started: state.active, ordinal: 0, mistakes: 0 };
+      state.shift = { id, career: (job?.id ?? 'shopkeeper') as CareerId, seed: state.shifts + state.ledger.filter((entry) => entry.reason === 'wage').length * 2 + Math.floor(state.active), started: state.active, ordinal: 0, mistakes: 0 };
       return;
     case 'buy':
     case 'meal':
@@ -172,8 +194,12 @@ export function apply(previous: State, action: Action, world: World, id: string,
   const map = world[state.location.map];
   let feedback: string | undefined;
   switch (action.type) {
+    case 'character':
+      if (state.character || !validCharacterName(action.name) || !['male', 'female'].includes(action.gender)) throw new Error('Profil karakter tidak valid atau sudah dibuat.');
+      state.character = { name: action.name, gender: action.gender };
+      break;
     case 'step':
-      if (action.location.map !== map.id || !walkable(map, action.location) || distance(state.location, action.location) !== 1) throw new Error('Jalur tidak dapat dilewati.');
+      if (action.location.map !== map.id || !canStep(map, state.location, action.location)) throw new Error('Jalur tidak dapat dilewati.');
       state.location = action.location;
       state.restUntil = null;
       state.tutorial.moved = true;
@@ -189,7 +215,7 @@ export function apply(previous: State, action: Action, world: World, id: string,
         state.restUntil = null;
         feedback = 'Istirahat selesai. Energi pulih.';
       }
-      if (state.shift && state.active >= state.shift.started + rules.shiftDuration) settle(state, now, 'expired');
+      if (state.shift && state.active >= state.shift.started + shiftDuration(state.shift)) settle(state, now, 'expired');
       collectRent(state, now);
       break;
     }
@@ -202,11 +228,11 @@ export function apply(previous: State, action: Action, world: World, id: string,
     case 'task': {
       const shift = state.shift;
       const object = map.actions.find(({ key }) => key === action.station);
-      if (!shift || shift.id !== action.shift || shift.ordinal !== action.ordinal || stations[shift.ordinal] !== action.station) throw new Error('Tugas shift ini sudah berubah.');
+      if (!shift || shift.id !== action.shift || shift.ordinal !== action.ordinal || shiftStation(shift) !== action.station) throw new Error('Tugas shift ini sudah berubah.');
       if (!object || !inRange(map, state.location, object)) throw new Error('Dekati stasiun tugas terlebih dahulu.');
       if (action.choice === taskData(shift).correct) {
         shift.ordinal++;
-        if (shift.ordinal === stations.length) settle(state, now, 'completed');
+        if (shift.ordinal === shiftLength(shift)) settle(state, now, 'completed');
       } else {
         shift.mistakes++;
         feedback = 'Pilihan kurang tepat. Baca petunjuk dan coba lagi.';

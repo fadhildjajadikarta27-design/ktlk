@@ -1,12 +1,13 @@
-import { useEffect, useRef, useState, useSyncExternalStore, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
+import { careers, careerRank, publicJob, publicJobs, careerDefinition } from '../supabase/functions/_shared/careers';
+import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import {
-  ArrowDown, ArrowDownLeft, ArrowLeft, ArrowRight, ArrowUp, BedDouble, BookOpen, BriefcaseBusiness, Check,
+  ArrowDownLeft, ArrowRight, ArrowUp, BedDouble, BookOpen, BriefcaseBusiness, Check,
   ChevronRight, CircleHelp, Coins, Compass, DoorOpen, House, Leaf, LocateFixed, MapPin, Map as MapIcon,
   Package, Play, Settings, ShoppingBag, Smartphone, Sun, Target, UserRound, Utensils, X, Zap,
 } from 'lucide-react';
 import { type GameSession } from './domain/backend';
 import { idr, kc, merchant, products, type Quote } from './domain/catalog';
-import { day, rentGraceLeft, rules, stations, taskData, timeLabel, type Action, type State } from '../supabase/functions/_shared/game';
+import { day, rentGraceLeft, rules, shiftStation, shiftLength, shiftDuration, taskData, type Station, timeLabel, type Action, type State } from '../supabase/functions/_shared/game';
 import { unlockAudio, sound } from './game/audio';
 import { Neighborhood, startGame } from './game/scene';
 import { connectTelegram } from './game/telegram';
@@ -41,7 +42,7 @@ const dialogue: Record<string, string> = {
 function goal(state: State): { title: string; detail: string; key?: string; stage: string } {
   if (state.shift) {
     const data = taskData(state.shift);
-    return { title: data.title, detail: data.clue, key: stations[state.shift.ordinal], stage: 'SHIFT WARUNG · ' + (state.shift.ordinal + 1) + ' / 6' };
+    return { title: data.title, detail: data.clue, key: shiftStation(state.shift), stage: 'SHIFT · ' + (state.shift.ordinal + 1) + ' / ' + shiftLength(state.shift) };
   }
   const t = state.tutorial;
   const stage = 'HARI PERTAMA';
@@ -58,15 +59,15 @@ function goal(state: State): { title: string; detail: string; key?: string; stag
 
 function MiniMap({ state, mode = 'small' }: { state: State; mode?: 'small' | 'large' }) {
   const fallback = state.location.map === 'district' ? state.location : districts.find(({ key }) => key === 'to-' + state.location.map) ?? districts[0];
-  const p = (x: number, y: number) => [86 + (x - y) * 3.18, 59 + (x + y - 46) * 1.43];
+  const p = (x: number, y: number) => [86 + (x - y) * (81/191), 59 + (x + y - 191) * (56/191)];
   const [x, y] = p(fallback.x, fallback.y);
   return <svg className={'mini-svg ' + mode} viewBox="0 0 172 118" role="img" aria-label="Peta Kampung Melati">
     <defs><pattern id={'dots-' + mode} width="8" height="8" patternUnits="userSpaceOnUse"><circle cx="4" cy="4" r=".65" fill="#d4ca8b" opacity=".2" /></pattern></defs>
     <path d="M86 3 167 59 86 115 5 59Z" fill="#53694c" stroke="#6e7f51" strokeWidth="1.2" />
     <path d="M86 3 167 59 86 115 5 59Z" fill={'url(#dots-' + mode + ')'} />
-    <path d="M43 28 127 85 M46 83 132 30" stroke="#a99b73" strokeWidth="10" strokeLinecap="round" />
-    <path d="M43 28 127 85 M46 83 132 30" stroke="#cbb985" strokeWidth="1" opacity=".85" strokeDasharray="3 5" />
-    <path d="m118 62 20 9-9 12-21-8zM53 33l7-6 15 8-7 6zM42 68l11-6 16 9-9 8z" fill="#759162" />
+    {[23,55,87,119,151,183].map(n=> { const a=p(n,0),b=p(n,191),c=p(0,n),d=p(191,n); return <path key={n} d={`M${a.join(",")}L${b.join(",")} M${c.join(",")}L${d.join(",")}`} stroke="#a99b73" strokeWidth="1.5" />; })}
+    
+    {publicJobs.map(job=>{const [x,y]=p(job.x,job.y);return <circle key={job.id} cx={x} cy={y} r="2" fill="#e2b775"/>;})}
     {districts.map((location) => {
       const [dx, dy] = p(location.x, location.y);
       return <circle key={location.key} cx={dx} cy={dy} r="4" fill={location.color} stroke="#344a39" strokeWidth="1.4" />;
@@ -87,40 +88,6 @@ function ProductArt({ product }: { product: Product }) {
       {product.id === 'cup' && <><path d="M93 43c29-12 33 28-2 23" fill="none" stroke="#4d6c59" strokeWidth="8" /><path d="M39 38h59l-5 29q-4 16-25 18-22-2-25-18Z" fill="#76927b" stroke="#466354" strokeWidth="2" /><ellipse cx="68.5" cy="38" rx="30" ry="10" fill="#bfd0a3" stroke="#526c58" strokeWidth="2" /><ellipse cx="68.5" cy="39" rx="24" ry="6" fill="#705241" /><path d="M47 65q19 9 48-1" fill="none" stroke="#d8c691" strokeWidth="3" /></>}
     </svg>
   </div>;
-}
-
-function Joystick({ onChange }: { onChange: (x: number, y: number) => void }) {
-  const [point, setPoint] = useState({ x: 0, y: 0 });
-  const pointer = useRef<number | null>(null);
-  const move = (event: ReactPointerEvent<HTMLButtonElement>) => {
-    const bounds = event.currentTarget.getBoundingClientRect();
-    const x = (event.clientX - bounds.left - bounds.width / 2) / 29;
-    const y = (event.clientY - bounds.top - bounds.height / 2) / 29;
-    const length = Math.max(1, Math.hypot(x, y));
-    setPoint({ x: x / length, y: y / length });
-    onChange(x / length, y / length);
-  };
-  const stop = () => {
-    pointer.current = null;
-    setPoint({ x: 0, y: 0 });
-    onChange(0, 0);
-  };
-  return <button className="joystick" aria-label="Joystick gerak"
-    onPointerDown={(event) => {
-      if (pointer.current !== null) return;
-      unlockAudio();
-      pointer.current = event.pointerId;
-      event.currentTarget.setPointerCapture(event.pointerId);
-      move(event);
-    }}
-    onPointerMove={(event) => { if (pointer.current === event.pointerId) move(event); }}
-    onPointerUp={(event) => { if (pointer.current === event.pointerId) stop(); }}
-    onPointerCancel={(event) => { if (pointer.current === event.pointerId) stop(); }}
-    onLostPointerCapture={stop}>
-    <ArrowUp className="joy-up" size={12} /><ArrowDown className="joy-down" size={12} />
-    <ArrowLeft className="joy-left" size={12} /><ArrowRight className="joy-right" size={12} />
-    <span style={{ transform: 'translate(' + point.x * 22 + 'px,' + point.y * 22 + 'px)' }}><LocateFixed size={17} /></span>
-  </button>;
 }
 
 function Dialog({ title, eyebrow, close, children }: { title: string; eyebrow: string; close: () => void; children: ReactNode }) {
@@ -185,7 +152,7 @@ export function App({ world, session, persistent }: { world: World; session: Gam
   const interaction = useRef<(object: WorldObject) => void>(() => undefined);
   const objective = goal(state);
   const chosen = waypoint(world, state.location.map, nav ?? objective.key ?? '');
-  const countdown = state.shift ? Math.max(0, Math.ceil(rules.shiftDuration - (state.active - state.shift.started))) : undefined;
+  const countdown = state.shift ? Math.max(0, Math.ceil(shiftDuration(state.shift) - (state.active - state.shift.started))) : undefined;
   const completed = state.tutorial.home && state.tutorial.ate && state.tutorial.slept && state.tutorial.paid && state.tutorial.viewed;
   const remainingRest = state.restUntil === null ? null : Math.ceil(state.restUntil - state.active);
   const grace = rentGraceLeft(state);
@@ -297,7 +264,7 @@ export function App({ world, session, persistent }: { world: World; session: Gam
 
   function guide(key: string) {
     const object = waypoint(world, state.location.map, key);
-    if (!object) return;
+    if (!object || key.startsWith('merchant-plot-')) return;
     setNav(key);
     close();
     if (modal) scene.current?.lock(inactive || offline || document.hidden);
@@ -305,10 +272,16 @@ export function App({ world, session, persistent }: { world: World; session: Gam
   }
 
   function interact(object: WorldObject) {
-    if (!inRange(world[state.location.map], state.location, object)) return;
+    const current = session.get();
+    if (object.key.startsWith('merchant-plot-') || !inRange(world[current.location.map], current.location, object)) return;
     unlockAudio();
     sound('click', state.preferences.sound);
     setIssue('');
+    if (object.kind === 'portal') {
+      if (object.key === nav) setNav(undefined);
+      void execute({ type: 'interact', object: object.key, action: 'enter' });
+      return;
+    }
     if (object.kind === 'product') {
       const product = products.find(({ id }) => id === object.product);
       if (product) {
@@ -340,7 +313,7 @@ export function App({ world, session, persistent }: { world: World; session: Gam
   async function finishTask(object: WorldObject, answer: string) {
     const shift = state.shift;
     if (!shift) return;
-    const next = await execute({ type: 'task', station: object.key as typeof stations[number], choice: answer, shift: shift.id, ordinal: shift.ordinal });
+    const next = await execute({ type: 'task', station: object.key as Station, choice: answer, shift: shift.id, ordinal: shift.ordinal });
     if (!next) return;
     const outcome = next.lastShift;
     if (outcome) {
@@ -371,14 +344,18 @@ export function App({ world, session, persistent }: { world: World; session: Gam
 
   function phoneBody(tab: Tab) {
     switch (tab) {
-      case 'Kerja': return jobCard();
+      case 'Kerja': return <>{jobCard()}<h3>Karier di Kotaloka</h3><div className="list">{careers.map(job => {
+        const progress = state.careers?.[job.id] ?? {xp:0,shifts:0};
+        const rank = careerRank(progress.xp);
+        return <div className="info" key={job.id}><strong>{job.name}</strong><p>{rank.title + ' · Lv. ' + rank.level + ' · ' + progress.xp + ' XP'}</p><small>{kc(Math.floor(job.wage * rank.multiplier))} / shift · {job.duration/60} menit</small><button className="secondary wide" onClick={()=>guide(job.id==='shopkeeper'?'work':'work-'+job.id)}>Menuju lokasi</button></div>;
+      })}</div></>
       case 'Peta': return <><div className="map-preview"><MiniMap state={state} mode="large" /></div><div className="list">{districts.map(({ key, label, icon: Icon, type }) =>
         <button className="list-row" key={key} onClick={() => guide(key)}><span className="square"><Icon size={18} /></span><span><strong>{label}</strong><small>{type}</small></span><ChevronRight size={17} /></button>)}</div></>;
       case 'Pasar': return shop();
       case 'Usaha': return <div className="info"><strong>Usaha di Kampung Melati</strong><p>Prototipe ini membuka pekerjaan warung dan kunjungan ke toko. Kepemilikan usaha direncanakan untuk fase berikutnya.</p></div>;
       case 'Inventaris': return <><div className="info"><strong>Dompet Kota Cash</strong><p>{kc(state.balance)}</p></div><h3>Riwayat KC</h3><div className="ledger">{[...state.ledger].reverse().slice(0, 8).map((entry) =>
         <div key={entry.id}><span>{{ grant: 'Modal awal', wage: 'Upah warung', food: 'Makanan', rent: 'Sewa kos' }[entry.reason]}</span><strong>{entry.delta > 0 ? '+' : '−'} {kc(Math.abs(entry.delta))}</strong></div>)}</div></>;
-      case 'Profil': return <div className="info"><strong>Warga Melati</strong><p>{state.shifts} shift tuntas · {state.xp} XP · Reputasi {state.reputation}</p>
+      case 'Profil': return <div className="info"><strong>{state.character?.name ?? 'Warga Melati'}</strong><p>{state.shifts} shift tuntas · {state.xp} XP · Reputasi {state.reputation}</p>
         <p>Kebahagiaan {state.happiness}/100 · Sewa {kc(rules.rentPrice)} pada hari {state.rentDue + 1}.</p>
         {grace !== undefined && <p>{grace > 0 ? 'Masa tenggang sewa tersisa ' + grace + ' hari.' : 'Sewa tertunggak. Kamu tetap dapat tinggal di kos dan bekerja untuk memulihkan saldo.'}</p>}
       </div>;
@@ -409,15 +386,15 @@ export function App({ world, session, persistent }: { world: World; session: Gam
       case 'npc': return <><div className="info"><p>“{dialogue[object.key]}”</p></div>{object.key === 'sari' && jobCard(object)}
         {object.key === 'recruiter' && <button className="primary wide" onClick={() => guide('job-desk')}>Lihat meja lowongan <ArrowRight size={17} /></button>}</>;
       case 'jobs': return jobCard(object);
-      case 'work': return <><p>Kerjakan pesanan, siapkan makanan, dan isi kembali stok. Datangi stasiun yang ditunjukkan pada setiap tugas.</p>
+      case 'work': { const job = publicJob(object.key.replace(/^work-/,'')); if (job) return <><p>{job.place} · {careerDefinition(job.id)?.name}</p><div className="job-meta"><span>{kc(careerDefinition(job.id)!.wage)}</span><span>{careerDefinition(job.id)!.duration/60} menit</span></div><button className="primary wide" disabled={busy || !!state.shift || state.cooldown>state.active} onClick={()=>command('start','Shift dimulai.')}>Mulai bekerja</button></>; return <><p>Kerjakan pesanan, siapkan makanan, dan isi kembali stok. Datangi stasiun yang ditunjukkan pada setiap tugas.</p>
         <div className="job-meta"><span>{kc(rules.shiftWage)} maks.</span><span>4 menit aktif</span><span>−15 energi</span></div>
         {state.application === 'accepted' ?
           <button className="primary wide" disabled={busy || state.cooldown > state.active} onClick={() => command('start', 'Shift dimulai. Temui pelanggan di area pesanan.')}>{state.cooldown > state.active ? 'Jeda shift ' + Math.ceil(state.cooldown - state.active) + ' dtk' : 'Mulai bekerja'} <Play size={16} /></button> :
-          <button className="primary wide" onClick={() => guide('job-desk')}>Cari lowongan dulu <ArrowRight size={16} /></button>}</>;
+          <button className="primary wide" onClick={() => guide('job-desk')}>Cari lowongan dulu <ArrowRight size={16} /></button>}</>; }
       case 'station': {
-        if (!state.shift || stations[state.shift.ordinal] !== object.key) return <p>Stasiun ini digunakan saat shift aktif.</p>;
+        if (!state.shift || shiftStation(state.shift) !== object.key) return <p>Stasiun ini digunakan saat shift aktif.</p>;
         const task = taskData(state.shift);
-        return <><div className="job-meta"><span>Tugas {state.shift.ordinal + 1}/6</span><span>{task.title}</span><span>{countdown} dtk tersisa</span></div><p>{task.clue}</p>
+        return <><div className="job-meta"><span>Tugas {state.shift.ordinal + 1}/{shiftLength(state.shift)}</span><span>{task.title}</span><span>{countdown} dtk tersisa</span></div><p>{task.clue}</p>
           <div className="list">{task.options.map((option) => <button key={option} className="list-row" disabled={busy} onClick={() => void finishTask(object, option)}>{option}<ChevronRight size={16} /></button>)}</div></>;
       }
       case 'food': return <><p>Nasi telur hangat memulihkan hingga 35 poin kenyang.</p><div className="job-meta"><span>Kenyang {state.satiety}/100</span><span>{kc(rules.foodPrice)}</span></div>
@@ -454,21 +431,21 @@ export function App({ world, session, persistent }: { world: World; session: Gam
         <button className="quest-label" onClick={() => setCollapsed(!collapsed)} aria-expanded={!collapsed}><span><Target size={16} /> {objective.stage}</span><ChevronRight size={16} /></button>
         <div className="quest-body">
           <h3>{objective.title}</h3><p>{objective.detail}</p>
-          {countdown !== undefined && <div className="shift-progress"><span>{Math.floor(countdown / 60)}:{String(countdown % 60).padStart(2, '0')}</span><progress aria-label="Sisa waktu shift" max={rules.shiftDuration} value={countdown} /></div>}
+          {countdown !== undefined && <div className="shift-progress"><span>{Math.floor(countdown / 60)}:{String(countdown % 60).padStart(2, '0')}</span><progress aria-label="Sisa waktu shift" max={state.shift ? shiftDuration(state.shift) : rules.shiftDuration} value={countdown} /></div>}
           <button className="quest-action" onClick={follow}><span><LocateFixed size={15} /> {chosen ? inRange(world[state.location.map], state.location, chosen) ? 'Interaksi' : 'Arahkan' : 'Buka misi'}</span><ArrowRight size={16} /></button>
         </div>
       </aside>
       {message && <div className="toast" role="status"><span><Check size={14} /></span>{message}</div>}
-      <div className="controls-left"><Joystick onChange={(x, y) => scene.current?.setJoystick(x, y)} /><small>Ketuk jalan untuk bergerak</small></div>
+      <div className="controls-left"><small>Ketuk tujuan untuk bergerak</small></div>
       {remainingRest !== null && <div className="rest-status" role="status">Istirahat · {remainingRest} dtk</div>}
-      {near && <button className="near-button" onClick={() => scene.current?.activate()}><kbd>E</kbd><span>{near.label}</span><ArrowUp size={16} /></button>}
+      {near && <button className="near-button" onClick={() => scene.current?.activate()}><span>{near.label}</span><ArrowUp size={16} /></button>}
       <button className="map-card" onClick={() => openPhone('Peta')} aria-label="Buka minimap">
         <div><span><Compass size={14} /> PETA KAMPUNG</span><ArrowUp size={13} /></div>
         <MiniMap state={state} />
       </button>
     </section>
     <footer className="toolbar">
-      <div className="desktop-hint"><span className="keycaps"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></span><span>Gerak</span><kbd>E</kbd><span>Interaksi</span></div>
+      <div className="desktop-hint">Klik atau ketuk tujuan</div>
       <nav aria-label="Menu permainan">
         <button onClick={() => openPhone('Peta')}><MapIcon size={19} /> <span>Peta</span></button>
         <button className="phone-button" onClick={() => openPhone('Misi')}><Smartphone size={20} /> <span>Ponsel</span><kbd>P</kbd></button>
@@ -479,7 +456,7 @@ export function App({ world, session, persistent }: { world: World; session: Gam
     {modal && <Dialog
       title={modal.type === 'phone' ? 'Ponsel' : modal.type === 'action' ? modal.object.label : modal.type === 'product' ? modal.product.name : modal.type === 'help' ? 'Cara main' : modal.type === 'quote' ? 'Estimasi demo' : 'QRIS demo'}
       eyebrow={modal.type === 'phone' ? 'Aplikasi warga' : modal.type === 'product' || modal.type === 'quote' || modal.type === 'qris' ? 'Produk fisik · IDR' : mapNames[state.location.map]} close={close}>
-      {modal.type === 'help' && <div className="mission-checks"><div><Compass size={18} /> Ketuk ubin atau gunakan joystick, WASD, dan tombol panah.</div><div><DoorOpen size={18} /> Dekati tanda emas. Ketuk lagi atau tekan E untuk interaksi.</div><div><Smartphone size={18} /> Buka ponsel melalui tombol bawah atau tekan P.</div><div><BookOpen size={18} /> {persistent ? 'Progres disimpan otomatis ke akun Telegrammu.' : 'Progres disimpan otomatis di browser ini.'}</div></div>}
+      {modal.type === 'help' && <div className="mission-checks"><div><Compass size={18} /> Ketuk lokasi tujuan untuk berjalan.</div><div><DoorOpen size={18} /> Ketuk tanda emas untuk mendekati dan berinteraksi.</div><div><Smartphone size={18} /> Buka ponsel melalui tombol bawah atau tekan P.</div><div><BookOpen size={18} /> {persistent ? 'Progres disimpan otomatis ke akun Telegrammu.' : 'Progres disimpan otomatis di browser ini.'}</div></div>}
       {modal.type === 'phone' && <><div className="phone-tabs" aria-label="Aplikasi ponsel">{phoneTabs.map(({ key, icon: Icon }) =>
         <button key={key} aria-pressed={modal.tab === key} onClick={() => { setIssue(''); setModal({ type: 'phone', tab: key }); }}><Icon size={19} />{key}</button>)}</div>{phoneBody(modal.tab)}</>}
       {modal.type === 'action' && actionBody(modal.object)}

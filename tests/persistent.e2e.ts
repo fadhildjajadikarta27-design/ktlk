@@ -2,7 +2,7 @@ import { expect, test, type BrowserContext, type Page } from '@playwright/test';
 import { createHash } from 'node:crypto';
 import { signedLaunch } from './helpers/telegram';
 import type { State } from '../supabase/functions/_shared/game';
-import { playFirstDay } from './helpers/first-day';
+import { createCharacter, playFirstDay } from './helpers/first-day';
 
 const account = Date.now();
 const launchHash = (raw: string) => createHash('sha256').update(raw).digest('hex');
@@ -48,15 +48,16 @@ test('signs in, saves gameplay, resumes after reload and reconnects the same acc
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
   await page.goto(baseURL! + '/' + fragment);
+  await createCharacter(page);
   await expect(page.getByTestId('world').locator('canvas')).toBeVisible();
   await expect(page.getByText('SIMPAN SERVER')).toBeVisible();
   await expect(page.getByText('SIMPAN SERVER')).toBeInViewport();
   if (process.env.KOTALOKA_SCREENSHOTS === '1') await page.screenshot({ path: 'docs/evidence/phase-2-server-save.png' });
   expect((await first.cookies()).find(({ name }) => name === 'kotaloka_session')).toMatchObject({ httpOnly: true, sameSite: 'Strict', secure });
   expect(await page.evaluate(() => localStorage.getItem('kotaloka.phase1.v1'))).toBeNull();
-  await page.keyboard.down('d');
+  await page.locator('.quest').getByRole('button', { name: 'Arahkan' }).click();
   await expect.poll(async () => (await saved(page, initData)).tutorial.moved).toBe(true);
-  await page.keyboard.up('d');
+  await expect(page.locator('.quest').getByRole('button', { name: 'Interaksi' })).toBeVisible();
   await page.getByRole('button', { name: 'Ponsel' }).click();
   await expect.poll(async () => (await saved(page, initData)).tutorial.phone).toBe(true);
   const committed = await saved(page, initData);
@@ -81,7 +82,7 @@ test('signs in, saves gameplay, resumes after reload and reconnects the same acc
   const reopened = await second.newPage();
   await reopened.goto(baseURL! + '/' + nextFragment);
   await expect(reopened.getByText('SIMPAN SERVER')).toBeVisible();
-  expect((await saved(reopened, fresh))).toMatchObject({ location: committed.location, tutorial: { phone: true, moved: true } });
+  expect((await saved(reopened, fresh))).toMatchObject({ location: committed.location, character: { name: 'Rara Melati', gender: 'female' }, tutorial: { phone: true, moved: true } });
   expect((await saved(reopened, fresh)).ledger).toHaveLength(1);
   await second.close();
   expect(errors).toEqual([]);

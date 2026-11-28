@@ -1,9 +1,9 @@
 import Phaser from 'phaser';
 import type { GameSession } from '../domain/backend';
-import { stations } from '../../supabase/functions/_shared/game';
+import { shiftStation } from '../../supabase/functions/_shared/game';
 import { groundTexture, objectSprite, personTexture } from './art';
 import { sound, unlockAudio } from './audio';
-import { approach, directions, inRange, pathfind, project, recover, samePoint, unproject, walkable, type MapData, type Point, type World, type WorldObject } from '../../supabase/functions/_shared/world';
+import { approach, canStep, inRange, pathfind, project, recover, samePoint, unproject, type MapData, type Point, type World, type WorldObject } from '../../supabase/functions/_shared/world';
 
 type Hooks = {
   onNear: (object: WorldObject | undefined) => void;
@@ -11,7 +11,7 @@ type Hooks = {
   onMessage: (text: string) => void;
 };
 type Pin = { object: WorldObject; visual: Phaser.GameObjects.Container; label: Phaser.GameObjects.Text };
-type Step = { from: Point; to: Point; elapsed: number };
+type Step = { from: Point; to: Point; elapsed: number; duration: number };
 const WALK_MS = 146;
 
 export class Neighborhood extends Phaser.Scene {
@@ -26,28 +26,19 @@ export class Neighborhood extends Phaser.Scene {
   private path: Point[] = [];
   private intent?: WorldObject;
   private selected?: string;
+  private autoInteract = false;
   private next?: Step;
   private direction = 0;
   private near?: WorldObject;
-  private keys = new Set<string>();
-  private joystick = { x: 0, y: 0 };
   private locked = false;
-  private pending?: Point;
+  private pending: Point[] = [];
+  private movementEpoch = 0;
+  private animationTime = 0;
   private stopped = false;
   private hasMap = false;
-  private clearKey = () => this.keys.clear();
-  private pressKey = (event: KeyboardEvent) => {
-    if (this.locked || document.hidden || event.target instanceof HTMLInputElement || event.target instanceof HTMLSelectElement) return;
-    const key = event.key.toLowerCase();
-    if (['w','a','s','d','arrowup','arrowdown','arrowleft','arrowright'].includes(key)) {
-      event.preventDefault();
-      this.keys.add(key);
-      this.cancelRoute();
-      if (!event.repeat) unlockAudio();
-    }
-    if (key === 'e' && !event.repeat) this.activate();
-  };
-  private liftKey = (event: KeyboardEvent) => this.keys.delete(event.key.toLowerCase());
+  private terrainChunks = new Map<string, Phaser.GameObjects.Image>();
+  private chunkSignature = '';
+  private readonly chunkSize = 12;
   private unsubscribe?: () => void;
 
   constructor(private world: World, private session: GameSession, private hooks: Hooks) {
@@ -61,21 +52,16 @@ export class Neighborhood extends Phaser.Scene {
     this.unsubscribe = this.session.subscribe(() => {
       const player = this.session.get().location;
       if (player.map !== this.map.id) this.loadMap();
-      else if (!this.pending && !samePoint(player, this.position)) this.recoverPosition();
+      else if (!this.pending.length && !samePoint(player, this.position)) this.recoverPosition();
       this.updatePins();
     });
-    window.addEventListener('keydown', this.pressKey);
-    window.addEventListener('keyup', this.liftKey);
-    window.addEventListener('blur', this.clearKey);
     this.input.on('pointerdown', this.pointer, this);
     this.scale.on('resize', this.fit, this);
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
       this.stopped = true;
       this.unsubscribe?.();
+      this.clearTerrainChunks();
       this.hasMap = false;
-      window.removeEventListener('keydown', this.pressKey);
-      window.removeEventListener('keyup', this.liftKey);
-      window.removeEventListener('blur', this.clearKey);
       this.input.off('pointerdown', this.pointer, this);
       this.scale.off('resize', this.fit, this);
     });
@@ -86,15 +72,18 @@ export class Neighborhood extends Phaser.Scene {
     const entering = this.hasMap;
     this.hasMap = true;
     this.map = this.world[state.location.map];
+    this.clearTerrainChunks();
     this.group.clear(true, true);
     this.position = recover(this.map, state.location);
     this.path = [];
+    this.autoInteract = false;
     this.intent = undefined;
     this.next = undefined;
-    this.pending = undefined;
+    this.pending = [];
+    this.movementEpoch++;
     this.near = undefined;
     this.hooks.onNear(undefined);
-    this.group.add(groundTexture(this, this.map));
+    if (this.map.id !== 'district') this.group.add(groundTexture(this, this.map));
     for (const object of [...this.map.decor, ...this.map.foreground, ...this.map.actions.filter(({ art }) => art)]) {
       this.group.add(objectSprite(this, object));
     }
@@ -102,14 +91,58 @@ export class Neighborhood extends Phaser.Scene {
     this.base = this.add.graphics().setDepth(99999);
     this.group.addMultiple([this.route, this.base]);
     const point = project(this.position.x, this.position.y);
-    this.player = this.add.image(point.x, point.y, personTexture(this, 'player')).setOrigin(.5, 68 / 76);
+    this.player = this.add.image(point.x, point.y, personTexture(this, state.character?.gender === 'female' ? 'player-female' : 'player')).setOrigin(.5, 68 / 76);
     this.group.add(this.player);
-    this.pins = this.map.actions.map((object) => this.addPin(object));
+    this.pins = this.map.actions.filter(object => !object.key.startsWith('merchant-plot-')).map((object) => this.addPin(object));
     this.paintPlayer(this.position, false);
     this.fit();
+    this.updateTerrainChunks();
     if (entering && !state.preferences.reducedMotion) this.cameras.main.fadeIn(190, 47, 70, 55);
     this.updatePins();
     this.updateNear();
+  }
+
+  private clearTerrainChunks() {
+    for (const image of this.terrainChunks.values()) {
+      const key = image.texture.key;
+      this.group.remove(image, true, true);
+      this.textures.remove(key);
+    }
+    this.terrainChunks.clear();
+    this.chunkSignature = '';
+  }
+
+  private updateTerrainChunks() {
+    if (!this.hasMap || this.map.id !== 'district') return;
+    const camera = this.cameras.main;
+    const halfW = camera.width / (2 * camera.zoom) + 128;
+    const halfH = camera.height / (2 * camera.zoom) + 128;
+    const corners = [-1, 1].flatMap(dx => [-1, 1].map(dy =>
+      unproject(this.aim.x + dx * halfW, this.aim.y + dy * halfH)));
+    const size = this.chunkSize;
+    const minX = Math.max(0, Math.floor(Math.min(...corners.map(p => p.x)) / size));
+    const minY = Math.max(0, Math.floor(Math.min(...corners.map(p => p.y)) / size));
+    const maxX = Math.min(Math.ceil(this.map.width / size) - 1, Math.floor(Math.max(...corners.map(p => p.x)) / size));
+    const maxY = Math.min(Math.ceil(this.map.height / size) - 1, Math.floor(Math.max(...corners.map(p => p.y)) / size));
+    const signature = [minX,minY,maxX,maxY].join(':');
+    if (signature === this.chunkSignature) return;
+    this.chunkSignature = signature;
+    const needed = new Set<string>();
+    for (let y = minY; y <= maxY; y++) for (let x = minX; x <= maxX; x++) needed.add(x + ':' + y);
+    for (const [id, image] of this.terrainChunks) {
+      if (needed.has(id)) continue;
+      const key = image.texture.key;
+      this.group.remove(image, true, true);
+      this.textures.remove(key);
+      this.terrainChunks.delete(id);
+    }
+    for (const id of needed) {
+      if (this.terrainChunks.has(id)) continue;
+      const [x,y] = id.split(':').map(Number).map(n => n * size);
+      const image = groundTexture(this, this.map, x,y,Math.min(size,this.map.width-x),Math.min(size,this.map.height-y));
+      this.group.add(image);
+      this.terrainChunks.set(id,image);
+    }
   }
 
   private fit() {
@@ -124,9 +157,9 @@ export class Neighborhood extends Phaser.Scene {
     const camera = this.cameras.main;
     const portrait = camera.width < 650;
     if (this.map.id === 'district') {
-      const edgeX = 47 * 32 - camera.width / (2 * camera.zoom);
+      const edgeX = Math.max(0, (this.map.width - 1) * 32 - camera.width / (2 * camera.zoom));
       const edgeY = camera.height / (2 * camera.zoom);
-      return { x: Phaser.Math.Clamp(point.x + (portrait ? 0 : 70), -edgeX, edgeX), y: Phaser.Math.Clamp(point.y - (portrait ? 32 : 57), edgeY, 47 * 32 - edgeY) };
+      return { x: Phaser.Math.Clamp(point.x + (portrait ? 0 : 70), -edgeX, edgeX), y: Phaser.Math.Clamp(point.y - (portrait ? 32 : 57), edgeY, (this.map.width + this.map.height - 2) * 16 - edgeY) };
     }
     return { x: point.x * (portrait ? .55 : .27) + (portrait ? 0 : 62), y: 99 + (point.y - 176) * .28 };
   }
@@ -153,7 +186,7 @@ export class Neighborhood extends Phaser.Scene {
     for (const pin of this.pins) {
       const { key, kind } = pin.object;
       const focus = key === this.selected || key === this.intent?.key || key === this.near?.key;
-      const show = kind === 'station' ? !!next && key === stations[next.ordinal] : kind === 'work' || kind === 'food' ? !next : true;
+      const show = kind === 'station' ? !!next && key === shiftStation(next) : kind === 'work' || kind === 'food' ? !next : true;
       pin.visual.setVisible(show);
       const social = kind === 'portal' && this.map.id === 'district';
       pin.label.setVisible(focus || social);
@@ -168,8 +201,6 @@ export class Neighborhood extends Phaser.Scene {
 
   lock(value: boolean) {
     this.locked = value;
-    this.keys.clear();
-    this.joystick = { x: 0, y: 0 };
     if (!value || !this.hasMap) return;
     this.cancelRoute();
     if (this.next) {
@@ -203,44 +234,42 @@ export class Neighborhood extends Phaser.Scene {
       }
     }
     if (pin) {
-      const here = !this.next && !this.pending && inRange(this.map, this.position, pin.object);
+      const here = !this.next && !this.pending.length && inRange(this.map, this.position, pin.object);
       if (here) this.hooks.onAction(pin.object);
-      else this.guide(pin.object);
+      else { this.guide(pin.object); this.autoInteract = this.intent?.key === pin.object.key; }
       return;
     }
     const tile = unproject(pos.x, pos.y);
     this.intent = undefined;
-    this.path = pathfind(this.map, this.next?.to ?? this.pending ?? this.position, { x: Math.round(tile.x), y: Math.round(tile.y) }) ?? [];
+    this.autoInteract = false;
+    this.path = pathfind(this.map, this.next?.to ?? this.position, { x: Math.round(tile.x), y: Math.round(tile.y) }) ?? [];
     this.drawRoute();
   }
 
   guide(object: WorldObject) {
     if (!this.hasMap || this.locked) return;
-    if (!this.map.actions.some(({ key }) => key === object.key)) return;
-    const path = approach(this.map, this.next?.to ?? this.pending ?? this.position, object);
+    if (object.key.startsWith('merchant-plot-') || !this.map.actions.some(({ key }) => key === object.key)) return;
+    const path = approach(this.map, this.next?.to ?? this.position, object);
     if (!path) {
       this.hooks.onMessage('Jalur menuju lokasi ini terhalang.');
       return;
     }
     this.path = path;
+    this.autoInteract = false;
     this.intent = object;
     this.drawRoute();
     this.updateNear();
   }
 
-  setJoystick(x: number, y: number) {
-    this.joystick = { x, y };
-    if (x || y) this.cancelRoute();
-  }
-
   activate() {
-    if (!this.hasMap || this.locked || this.next || this.pending || document.hidden) return;
+    if (!this.hasMap || this.locked || this.next || this.pending.length || document.hidden) return;
     if (this.near) this.hooks.onAction(this.near);
   }
 
   private cancelRoute() {
     if (!this.path.length && !this.intent) return;
     this.path = [];
+    this.autoInteract = false;
     this.intent = undefined;
     this.drawRoute();
     this.updateNear();
@@ -260,12 +289,14 @@ export class Neighborhood extends Phaser.Scene {
   private updateNear() {
     const relevant = this.session.get().shift;
     const eligible = (object: WorldObject) => {
-      if (object.kind === 'station') return !!relevant && stations[relevant.ordinal] === object.key;
+      if (object.key.startsWith('merchant-plot-')) return false;
+      if (object.kind === 'station') return !!relevant && shiftStation(relevant) === object.key;
       if (relevant && (object.kind === 'work' || object.kind === 'food')) return false;
       return true;
     };
     const choices = [this.intent, this.map.actions.find(({ key }) => key === this.selected), ...this.map.actions];
-    const near = choices.find((object): object is WorldObject => !!object && eligible(object) && inRange(this.map, this.position, object));
+    const confirmed = this.session.get().location;
+    const near = choices.find((object): object is WorldObject => !!object && eligible(object) && inRange(this.map, confirmed, object));
     if (near?.key !== this.near?.key) {
       this.near = near;
       this.hooks.onNear(near);
@@ -273,60 +304,63 @@ export class Neighborhood extends Phaser.Scene {
     }
   }
 
-  private manual(): Point | undefined {
-    const has = (...keys: string[]) => keys.some((key) => this.keys.has(key));
-    const x = this.joystick.x + Number(has('d', 'arrowright')) - Number(has('a', 'arrowleft'));
-    const y = this.joystick.y + Number(has('s', 'arrowdown')) - Number(has('w', 'arrowup'));
-    if (Math.hypot(x, y) < .23) return;
-    const candidates = directions.map((direction, index) => {
-      const screen = project(direction.x, direction.y);
-      return { direction, score: screen.x * x + screen.y * y, order: (index + ((this.position.x + this.position.y) % 2) * 2) % 4 };
-    }).sort((a, b) => b.score - a.score || a.order - b.order);
-    for (const { direction, score } of candidates) {
-      const point = { x: this.position.x + direction.x, y: this.position.y + direction.y };
-      if (score > 0 && walkable(this.map, point)) return point;
-    }
-  }
-
   private paintPlayer(point: Point, walking: boolean) {
     const pos = project(point.x, point.y);
     const moving = walking && !this.session.get().preferences.reducedMotion;
-    const frame = moving ? 1 + Math.floor((this.next!.elapsed / WALK_MS) * 4) % 4 : 0;
-    this.player.setPosition(pos.x, pos.y).setTexture(personTexture(this, 'player', this.direction, frame)).setDepth(pos.y * 10 + 5);
+    const frame = moving ? 1 + Math.floor(this.animationTime / 48) % 4 : 0;
+    this.player.setPosition(pos.x, pos.y).setTexture(personTexture(this, this.session.get().character?.gender === 'female' ? 'player-female' : 'player', this.direction, frame)).setDepth(pos.y * 10 + 5);
     this.base.clear();
     this.base.lineStyle(1.3, 0xffd795, .9).strokeEllipse(pos.x, pos.y + 2, 23, 8);
   }
 
   update(_time: number, delta: number) {
     if (!this.hasMap || this.locked || document.hidden) return;
-    if (!this.next && !this.pending) {
-      const target = this.manual() ?? this.path.shift();
-      if (target && walkable(this.map, target)) {
-        this.next = { from: this.position, to: target, elapsed: 0 };
-        this.direction = directions.findIndex((item) => item.x === target.x - this.position.x && item.y === target.y - this.position.y);
+    if (!this.next && this.pending.length < 2) {
+      const target = this.path.shift();
+      if (target && canStep(this.map, this.position, target)) {
+        const dx = target.x - this.position.x, dy = target.y - this.position.y;
+        const vector = project(dx, dy);
+        this.next = { from: this.position, to: target, elapsed: 0, duration: Math.max(110, WALK_MS * Math.hypot(vector.x, vector.y) / Math.hypot(32, 16)) };
+        this.direction = dx + dy >= 0 ? (dx - dy >= 0 ? 0 : 1) : (dx - dy >= 0 ? 2 : 3);
         this.drawRoute();
-      } else this.updateNear();
+      } else {
+        this.updateNear();
+        if (!this.pending.length && this.autoInteract && this.intent && inRange(this.map, this.position, this.intent)) {
+          const object = this.intent;
+          this.autoInteract = false;
+          this.intent = undefined;
+          this.hooks.onAction(object);
+        }
+      }
     }
     if (this.next) {
-      this.next.elapsed = Math.min(WALK_MS, this.next.elapsed + Math.min(delta, 40));
+      // Keep travel responsive on slower Telegram WebViews without skipping tile validation.
+      const frameTime = Math.min(delta, 100);
+      this.animationTime += frameTime;
+      this.next.elapsed = Math.min(this.next.duration, this.next.elapsed + frameTime);
       const { from, to, elapsed } = this.next;
-      const t = elapsed / WALK_MS;
+      const t = elapsed / this.next.duration;
       this.paintPlayer({ x: Phaser.Math.Linear(from.x, to.x, t), y: Phaser.Math.Linear(from.y, to.y, t) }, t < 1);
       if (t === 1) {
-        this.pending = to;
+        this.pending.push(to);
+        this.position = to;
         this.next = undefined;
         const map = this.map.id;
-        void this.session.send({ type: 'step', location: { map, ...to } }).then(({ state }) => {
-          if (this.stopped || this.pending !== to) return;
-          if (!samePoint(state.location, to)) {
-            this.recoverPosition();
-            return;
-          }
-          this.position = to;
-          sound('step', this.session.get().preferences.sound);
-          this.updateNear();
-        }).catch(() => { if (!this.stopped && this.pending === to) this.recoverPosition(); }).finally(() => {
-          if (this.pending === to) this.pending = undefined;
+        const epoch = this.movementEpoch;
+        void this.session.send({ type: 'step', location: { map, ...to } }, () =>
+          !this.stopped && this.movementEpoch === epoch && !this.locked && !document.hidden
+        ).then(({ state }) => {
+          if (this.stopped || this.movementEpoch !== epoch) return;
+          if (state.location.map !== map || !samePoint(state.location, to)) throw new Error('Posisi tidak sinkron.');
+          this.pending = this.pending.filter(point => point !== to);
+          sound('step', state.preferences.sound);
+          if (!this.pending.length) this.updateNear();
+        }).catch(() => {
+          if (this.stopped || this.movementEpoch !== epoch) return;
+          this.movementEpoch++;
+          this.pending = [];
+          this.recoverPosition();
+          void this.session.sync().catch(() => undefined);
         });
       }
     }
@@ -335,6 +369,7 @@ export class Neighborhood extends Phaser.Scene {
     this.aim.x = Phaser.Math.Linear(this.aim.x, target.x, lerp);
     this.aim.y = Phaser.Math.Linear(this.aim.y, target.y, lerp);
     this.cameras.main.centerOn(this.aim.x, this.aim.y);
+    this.updateTerrainChunks();
   }
 }
 

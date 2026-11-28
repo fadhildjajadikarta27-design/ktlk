@@ -1,3 +1,4 @@
+import { publicJobs } from './careers.ts';
 export const mapIds = ['kos', 'district', 'job', 'warung', 'store'] as const;
 export type MapId = typeof mapIds[number];
 export type Point = { x: number; y: number };
@@ -30,11 +31,12 @@ export function parseMap(id: MapId, tiled: TiledMap): MapData {
     x: (object.x - 16) / 32, y: (object.y - 16) / 32,
     ...Object.fromEntries((object.properties ?? []).map((property) => [property.name, property.value])),
   }));
-  return {
+  const parsed: MapData = {
     id, width: tiled.width, height: tiled.height, ground: tiles('ground'), decals: tiles('decals'), blocked: tiles('obstacles'),
     decor: objects('decor'), actions: [...objects('interactive'), ...objects('portals')],
     foreground: objects('foreground'), spawn: objects('spawn')[0],
   };
+  return id === 'district' && parsed.width === 48 ? expandDistrict(parsed) : parsed;
 }
 
 export function project(x: number, y: number): Point {
@@ -53,6 +55,14 @@ export function walkable(map: MapData, { x, y }: Point): boolean {
   return Number.isInteger(x) && Number.isInteger(y) && x >= 0 && y >= 0 && x < map.width && y < map.height && !map.blocked[y * map.width + x];
 }
 
+export function canStep(map: MapData, from: Point, to: Point): boolean {
+  const dx = to.x - from.x, dy = to.y - from.y;
+  if (!walkable(map, from) || !walkable(map, to) || Math.max(Math.abs(dx), Math.abs(dy)) !== 1) return false;
+  return !dx || !dy || (walkable(map, { x: from.x + dx, y: from.y }) && walkable(map, { x: from.x, y: from.y + dy }));
+}
+const routeDirections = [...directions, {x:1,y:1},{x:1,y:-1},{x:-1,y:1},{x:-1,y:-1}];
+const screenDistance = (a: Point, b: Point) => Math.hypot((a.x-b.x-a.y+b.y)*32, (a.x-b.x+a.y-b.y)*16);
+
 export function recover(map: MapData, point: Point): Point {
   return walkable(map, point) ? { x: point.x, y: point.y } : { x: map.spawn.x, y: map.spawn.y };
 }
@@ -67,7 +77,7 @@ export function pathfind(map: MapData, start: Point, end: Point): Point[] | unde
   const key = ({ x, y }: Point) => y * map.width + x;
   const startKey = key(start);
   const endKey = key(end);
-  const open = new Map([[startKey, { ...start, cost: 0, estimate: distance(start, end) }]]);
+  const open = new Map([[startKey, { ...start, cost: 0, estimate: screenDistance(start, end) }]]);
   const costs = new Map([[startKey, 0]]);
   const parents = new Map<number, number>();
   while (open.size) {
@@ -82,14 +92,14 @@ export function pathfind(map: MapData, start: Point, end: Point): Point[] | unde
       return path.reverse();
     }
     open.delete(index);
-    for (const direction of directions) {
+    for (const direction of routeDirections) {
       const next = { x: best.x + direction.x, y: best.y + direction.y };
       const nextKey = key(next);
-      const cost = best.cost + 1;
-      if (!walkable(map, next) || cost >= (costs.get(nextKey) ?? Infinity)) continue;
+      const cost = best.cost + screenDistance(best, next);
+      if (!canStep(map, best, next) || cost >= (costs.get(nextKey) ?? Infinity)) continue;
       costs.set(nextKey, cost);
       parents.set(nextKey, index);
-      open.set(nextKey, { ...next, cost, estimate: cost + distance(next, end) });
+      open.set(nextKey, { ...next, cost, estimate: cost + screenDistance(next, end) });
     }
   }
   return undefined;
@@ -114,4 +124,55 @@ export function waypoint(world: World, current: MapId, key: string): WorldObject
   if (target.map === current) return target.object;
   const next = current === 'district' ? target.map : 'district';
   return world[current].actions.find((object) => object.target === next);
+}
+
+/** Shared deterministic expansion: same collision grid on client and server.
+ * Original coordinates and portal destinations remain unchanged.
+ */
+export function expandDistrict(old: MapData): MapData {
+  const size = 192;
+  const ground = new Array<number>(size * size);
+  const blocked = new Array<number>(size * size);
+  const decals = new Array<number>(size * size).fill(0);
+  const decor = [...old.decor];
+  const actions = [...old.actions];
+  let id = 100000;
+  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+    const i = y * size + x;
+    if (x < old.width && y < old.height) {
+      const j = y * old.width + x;
+      ground[i] = old.ground[j] ?? 0;
+      blocked[i] = old.blocked[j] ?? 0;
+      decals[i] = old.decals[j] ?? 0;
+      continue;
+    }
+    const road = [23,55,87,119,151,183].some(n => Math.abs(x-n)<=1 || Math.abs(y-n)<=1);
+    const sidewalk = [23,55,87,119,151,183].some(n => Math.abs(x-n)===2 || Math.abs(y-n)===2);
+    const edge = x<2 || y<2 || x>=size-2 || y>=size-2;
+    ground[i] = edge ? 9 : road ? 3 : sidewalk ? 4 : (x*7+y*3)%9<3 ? 2 : 1;
+    blocked[i] = Number(edge);
+  }
+  for (const job of publicJobs) {
+    for(let dy=0;dy<6;dy++) for(let dx=0;dx<8;dx++) ground[(job.y+dy)*size+job.x+dx]=4;
+    actions.push({id:id++,kind:'work',key:'work-'+job.id,label:job.place,x:job.x,y:job.y});
+    job.tasks.forEach((task,i)=>actions.push({id:id++,kind:'station',key:'career-'+job.id+'-'+i,label:task.title,x:job.x+2+i*2,y:job.y+3}));
+  }
+  // Reserve separated storefront plots; no fictional merchant is represented as a real brand.
+  for (let y=61;y<=173;y+=16) for(let x=61;x<=173;x+=16) {
+    const key = 'merchant-plot-'+x+'-'+y;
+    for(let dy=0;dy<7;dy++) for(let dx=0;dx<8;dx++) {
+      const i=(y+dy)*size+x+dx;
+      if(ground[i]===3 || ground[i]===4) continue;
+      ground[i]=4;
+    }
+    actions.push({id:id++,kind:'locked',key,label:'Kavling Brand',x:x+3,y:y+3});
+  }
+  for(let y=50;y<190;y+=12) for(let x=50;x<190;x+=12) {
+    const i=y*size+x;
+    if(ground[i]!==1 && ground[i]!==2) continue;
+    if(actions.some(a=>Math.abs(a.x-x)<6 && Math.abs(a.y-y)<6)) continue;
+    decor.push({id:id++,kind:'tree',key:'tree-'+x+'-'+y,label:'Pohon',x,y,variant:(x+y)%4});
+    blocked[i]=1;
+  }
+  return {...old,width:size,height:size,ground,blocked,decals,decor,actions};
 }

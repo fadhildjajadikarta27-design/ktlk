@@ -81,9 +81,10 @@ export function createHandler({ world, rpc, token, origin }: { world: World; rpc
       if (request.method === 'POST' && path.endsWith('/auth/telegram')) {
         const body = await readJson(request, 12_288) as { initData?: unknown } | null;
         if (typeof body?.initData !== 'string' || body.initData.length > 8192) throw new ResponseError(400, 'Data Telegram tidak valid.');
-        if (!await rpc('kotaloka_auth_attempt', {})) throw new ResponseError(429, 'Terlalu banyak percobaan. Coba lagi dalam satu menit.');
         const user = await verifyTelegram(body.initData, token, Math.floor(Date.now() / 1000));
         if (!user) throw new ResponseError(401, 'Data Telegram tidak sah atau sudah kedaluwarsa.');
+        // Unsigned requests must not consume the shared budget for legitimate logins.
+        if (!await rpc('kotaloka_auth_attempt', {})) throw new ResponseError(429, 'Terlalu banyak percobaan. Coba lagi dalam satu menit.');
         const cookie = hex(crypto.getRandomValues(new Uint8Array(32)));
         const saved = await rpc('kotaloka_exchange', {
           p_telegram_id: user.telegramId, p_replay: user.replay, p_hash: await digest(cookie),

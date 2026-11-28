@@ -52,12 +52,13 @@ function text(ctx: Canvas, x: number, y: number, value: string, size: number, co
   ctx.fillText(value, x, y);
 }
 
-export function groundTexture(scene: Phaser.Scene, map: MapData) {
-  const key = 'terrain-' + map.id;
-  const left = -map.height * 32;
-  const top = -17;
+export function groundTexture(scene: Phaser.Scene, map: MapData, x0 = 0, y0 = 0, width = map.width, height = map.height) {
+  const key = `terrain-${map.id}-${x0}-${y0}-${width}-${height}`;
+  const origin = project(x0, y0);
+  const left = origin.x - height * 32;
+  const top = origin.y - 17;
   if (!scene.textures.exists(key)) {
-    const texture = scene.textures.createCanvas(key, (map.width + map.height) * 32, (map.width + map.height) * 16 + 30)!;
+    const texture = scene.textures.createCanvas(key, (width + height) * 32, (width + height) * 16 + 30)!;
     const ctx = texture.context;
     if (map.id !== 'district') {
       ctx.save();
@@ -66,8 +67,8 @@ export function groundTexture(scene: Phaser.Scene, map: MapData) {
       box(ctx, offset(.39, .39, -30), 9.22, 9.22, 5, ['#8d6c51', '#645244', '#55493c']);
       ctx.restore();
     }
-    for (let y = 0; y < map.height; y++) {
-      for (let x = 0; x < map.width; x++) {
+    for (let y = y0; y < y0 + height; y++) {
+      for (let x = x0; x < x0 + width; x++) {
         const color = map.ground[y * map.width + x];
         if (!color) continue;
         const point = project(x, y);
@@ -392,6 +393,7 @@ function furniture(ctx: Canvas, object: WorldObject) {
 
 type Style = { shirt: string; shade: string; hair: string; skin: string; trousers: string };
 const characters: Record<string, Style> = {
+  'player-female': { shirt: '#cf8066', shade: '#a75a4d', hair: '#34292c', skin: '#db9b6f', trousers: '#46665c' },
   player: { shirt: '#e3a54e', shade: '#b7753d', hair: '#352b30', skin: '#db9b6f', trousers: '#46665c' },
   landlord: { shirt: '#6e9071', shade: '#4a7058', hair: '#625f51', skin: '#b98761', trousers: '#52654d' },
   gardener: { shirt: '#cf8066', shade: '#a75a4d', hair: '#302e39', skin: '#cb8e62', trousers: '#536849' },
@@ -401,7 +403,7 @@ const characters: Record<string, Style> = {
   customer: { shirt: '#86a6ab', shade: '#59838b', hair: '#342d37', skin: '#d1956e', trousers: '#69554d' },
 };
 
-function person(ctx: Canvas, style: Style, direction: number, frame: number) {
+function person(ctx: Canvas, style: Style, direction: number, frame: number, longHair = false) {
   const rear = direction >= 2;
   const mirror = direction === 1 || direction === 2;
   const step = frame === 0 ? 0 : [0,3,0,-3,0][frame];
@@ -426,6 +428,7 @@ function person(ctx: Canvas, style: Style, direction: number, frame: number) {
     line(ctx, [[-4,-34],[-2,-23]], '#f3c87d', 1.4);
     oval(ctx, 4, -31, 2.1, 1.5, gold);
   }
+  if (longHair) oval(ctx, 0, -39 + bounce, 13, 19, style.hair);
   oval(ctx, 0, -47 + bounce, 11.9, 11.7, style.hair);
   if (!rear) {
     oval(ctx, 2, -45 + bounce, 9.7, 10.5, style.skin);
@@ -445,7 +448,7 @@ export function personTexture(scene: Phaser.Scene, name: string, direction = 0, 
   if (!scene.textures.exists(key)) {
     const tex = scene.textures.createCanvas(key, 46, 76)!;
     tex.context.translate(23, 68);
-    person(tex.context, characters[name] ?? characters.player, direction, frame);
+    person(tex.context, characters[name] ?? characters.player, direction, frame, name === 'player-female');
     tex.refresh();
   }
   return key;

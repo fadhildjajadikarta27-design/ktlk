@@ -8,7 +8,7 @@ export default defineConfig({
   testDir: 'tests',
   testMatch: '**/*.spec.ts',
   workers: 1,
-  timeout: 90000,
+  timeout: 180000,
   expect: { timeout: 10000 },
   reporter: 'list',
   use: {

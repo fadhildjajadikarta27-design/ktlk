@@ -1,34 +1,39 @@
 import { expect, type Page } from '@playwright/test';
 import { stations, taskData, type State } from '../../supabase/functions/_shared/game';
 
-async function objective(page: Page, title: string, keyboard = false) {
+async function objective(page: Page, title: string, portal = false) {
   const dialog = page.getByRole('dialog');
   await expect(dialog).toBeHidden();
+  const location = page.getByTestId('location');
+  const previousLocation = await location.textContent();
   const quest = page.locator('.quest');
   if (await quest.getByRole('button', { name: 'Arahkan', exact: true }).isVisible()) {
     await quest.getByRole('button', { name: 'Arahkan', exact: true }).click();
   }
-  if (keyboard) {
-    await expect(page.locator('.near-button')).toContainText(title);
-    await page.keyboard.press('e');
-  } else {
     const interact = quest.getByRole('button', { name: 'Interaksi', exact: true });
-    await expect(interact).toBeVisible();
+    await expect(interact, `Reach ${title} from ${previousLocation}`).toBeVisible({ timeout: 30000 });
     await interact.click();
+  if (!portal) await expect(dialog.getByRole('heading', { name: title, exact: true })).toBeVisible();
+  else {
+    await expect(location).not.toHaveText(previousLocation!);
+    await expect(dialog).toBeHidden();
   }
-  await expect(dialog.getByRole('heading', { name: title, exact: true })).toBeVisible();
   return dialog;
 }
 
+export async function createCharacter(page: Page) {
+  await page.getByLabel('Nama karakter').fill('Rara Melati');
+  await page.getByLabel('Perempuan').check();
+  await page.getByRole('button', { name: 'Mulai Petualangan' }).click();
+}
+
 export async function playFirstDay(page: Page, readState: () => Promise<State | undefined>, capture?: (name: string) => Promise<void>) {
+  await createCharacter(page);
   await expect(page.getByTestId('world').locator('canvas')).toBeVisible();
   await expect(page.getByTestId('location')).toHaveText('Kos Melati');
   await expect(page.getByTestId('balance')).toHaveText('KC 500.000');
   await capture?.('01-kos-desktop');
-  await page.keyboard.down('d');
-  await expect.poll(async () => (await readState())?.tutorial.moved).toBe(true);
-  await page.keyboard.up('d');
-  await (await objective(page, 'Keluar', true)).getByRole('button', { name: 'Keluar ke kampung' }).click();
+  await objective(page, 'Keluar', true);
   await expect(page.getByTestId('location')).toHaveText('Kampung Melati');
   await expect.poll(async () => (await readState())?.location).toEqual({ map: 'district', x: 20, y: 21 });
   if (capture) {
@@ -40,14 +45,14 @@ export async function playFirstDay(page: Page, readState: () => Promise<State | 
   await expect(page.getByRole('dialog').getByRole('heading', { name: 'Ponsel' })).toBeVisible();
   await expect.poll(async () => (await readState())?.tutorial.phone).toBe(true);
   await page.getByRole('dialog').getByRole('button', { name: 'Tutup' }).click();
-  await (await objective(page, 'Bursa Kerja')).getByRole('button', { name: 'Masuk', exact: true }).click();
+  await objective(page, 'Bursa Kerja', true);
   await expect(page.getByTestId('location')).toHaveText('Bursa Kerja');
   const apply = await objective(page, 'Daftar Lowongan');
   await apply.getByRole('button', { name: 'Lamar pekerjaan' }).click();
   await expect(apply.getByText('Lamaran diterima oleh Bu Sari')).toBeVisible();
   await apply.getByRole('button', { name: 'Menuju Warung Bu Sari' }).click();
-  await (await objective(page, 'Keluar')).getByRole('button', { name: 'Keluar ke kampung' }).click();
-  await (await objective(page, 'Warung Bu Sari')).getByRole('button', { name: 'Masuk', exact: true }).click();
+  await objective(page, 'Keluar', true);
+  await objective(page, 'Warung Bu Sari', true);
   await expect(page.getByTestId('location')).toHaveText('Warung Bu Sari');
   await (await objective(page, 'Mulai Shift')).getByRole('button', { name: 'Mulai bekerja' }).click();
   await expect(page.getByRole('progressbar', { name: 'Energi' })).toHaveAttribute('value', '85');
@@ -63,8 +68,8 @@ export async function playFirstDay(page: Page, readState: () => Promise<State | 
   const food = await objective(page, 'Beli Makanan');
   await food.getByRole('button', { name: 'Beli dan makan' }).click();
   await expect(page.getByTestId('balance')).toHaveText('KC 560.000');
-  await (await objective(page, 'Keluar')).getByRole('button', { name: 'Keluar ke kampung' }).click();
-  await (await objective(page, 'Toko Rona')).getByRole('button', { name: 'Masuk', exact: true }).click();
+  await objective(page, 'Keluar', true);
+  await objective(page, 'Toko Rona', true);
   await expect(page.getByTestId('location')).toHaveText('Toko Rona');
   const product = await objective(page, 'Tas Kanvas Melati');
   await product.getByLabel('Varian').selectOption('forest');
@@ -83,8 +88,8 @@ export async function playFirstDay(page: Page, readState: () => Promise<State | 
   await capture?.('04-qris-desktop');
   await checkout.getByRole('button', { name: 'Kembali ke permainan' }).click();
   await expect(page.getByTestId('balance')).toHaveText('KC 560.000');
-  await (await objective(page, 'Keluar')).getByRole('button', { name: 'Keluar ke kampung' }).click();
-  await (await objective(page, 'Kos Melati')).getByRole('button', { name: 'Masuk', exact: true }).click();
+  await objective(page, 'Keluar', true);
+  await objective(page, 'Kos Melati', true);
   await (await objective(page, 'Tempat Tidur')).getByRole('button', { name: 'Tidur sampai pagi' }).click();
   await expect(page.getByRole('progressbar', { name: 'Energi' })).toHaveAttribute('value', '100');
   await page.reload();

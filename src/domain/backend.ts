@@ -116,10 +116,11 @@ export class GameSession {
     if (canonical) this.update(canonical);
   };
 
-  send(action: Action) {
+  send(action: Action, allowed: () => boolean = () => true) {
     const requestId = crypto.randomUUID();
     const result = this.queue.then(async () => {
       try {
+        if (!allowed()) throw new Error('Gerakan dibatalkan.');
         const response = await this.backend.command({ requestId, expectedVersion: this.state.version, action });
         this.update(response.state);
         return response;

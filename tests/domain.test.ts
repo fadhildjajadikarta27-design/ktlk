@@ -1,8 +1,10 @@
+import { parseCommand } from '../supabase/functions/kotaloka/command';
+import { publicJobs, careerDefinition } from '../supabase/functions/_shared/careers';
 import { readFileSync } from 'node:fs';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { demoQuote, LocalBackend, storageKey, VersionConflict } from '../src/domain/backend';
-import { apply, initial, rentGraceLeft, rules, scoreShift, stations, taskData, type State, type Action } from '../supabase/functions/_shared/game';
-import { approach, distance, mapIds, parseMap, pathfind, project, recover, unproject, walkable, type MapId, type World } from '../supabase/functions/_shared/world';
+import { apply, initial, rentGraceLeft, rules, scoreShift, stations, taskData, shiftStation, shiftLength, type State, type Action } from '../supabase/functions/_shared/game';
+import { approach, canStep, mapIds, parseMap, pathfind, project, recover, unproject, walkable, type MapId, type World } from '../supabase/functions/_shared/world';
 
 const world = Object.fromEntries(mapIds.map((id) => [
   id, parseMap(id, JSON.parse(readFileSync(new URL('../public/maps/' + id + '.tmj', import.meta.url), 'utf8'))),
@@ -24,7 +26,7 @@ describe('isometric world', () => {
         expect(route, map.id + ':' + object.key).toBeDefined();
         let from = { x: map.spawn.x, y: map.spawn.y };
         for (const to of route ?? []) {
-          expect(distance(from, to)).toBe(1);
+          expect(canStep(map, from, to)).toBe(true);
           expect(walkable(map, to)).toBe(true);
           from = to;
         }
@@ -182,5 +184,69 @@ describe('local command and quote contracts', () => {
     });
     for (const quantity of [0, 1.5, 9, NaN]) expect(() => demoQuote({ ...data, quantity }, 0, 'DEMO')).toThrow('stok');
     expect(() => demoQuote({ productId: 'cup', variantId: 'clay', quantity: 1 }, 0, 'DEMO')).toThrow('stok');
+  });
+});
+
+ describe('character creation', () => {
+  it('saves a valid profile once and rejects invalid names and repeat creation', () => {
+    const before = initial(world);
+    const action = {type:'character',name:'Rara Melati',gender:'female'} as const;
+    const after = apply(before,action,world,'character',0).state;
+    expect(after.character).toEqual({name:'Rara Melati',gender:'female'});
+    expect(after.balance).toBe(before.balance);
+    expect(() => apply(after,action,world,'repeat',0)).toThrow();
+    expect(() => apply(before,{...action,name:'<script>'},world,'bad',0)).toThrow();
+  });
+});
+
+describe('V2 city and public careers', () => {
+  it('preserves the original spawn and reserves 64 brand plots outside public workplaces', () => {
+    const map = world.district;
+    expect([map.width,map.height]).toEqual([192,192]);
+    expect(map.spawn).toMatchObject({x:20,y:21});
+    const plots = map.actions.filter(a=>a.key.startsWith('merchant-plot-'));
+    expect(plots).toHaveLength(64);
+    expect(plots.every(a=>a.kind==='locked' && !a.target)).toBe(true);
+    for (const job of publicJobs) {
+      expect(job.x).toBeLessThan(48);
+      expect(approach(map,map.spawn,map.actions.find(a=>a.key==='work-'+job.id)!)).toBeDefined();
+    }
+  });
+  for (const job of publicJobs) {
+    it('validates and pays '+job.id+' once, tracking separate career XP', () => {
+      let state: State = {...initial(world), location:{map:'district',x:job.x,y:job.y}};
+      const command = (action: Action, id: string) => { state=apply(state,action,world,id,1000).state; };
+      command({type:'interact',object:'work-'+job.id,action:'start'},'start');
+      const shiftId = state.shift!.id;
+      expect(state.shift?.career).toBe(job.id);
+      expect(()=>command({type:'task',station:shiftStation(state.shift!),choice:taskData(state.shift!).correct,shift:shiftId,ordinal:0},'far')).toThrow('Dekati');
+      const length=shiftLength(state.shift!);
+      const first=state.shift!;
+      expect(()=>command({type:'task',station:shiftStation(first),choice:taskData(first).correct,shift:shiftId,ordinal:1},'out-of-order')).toThrow('sudah berubah');
+      for(let i=0;i<length;i++){
+        const shift=state.shift!;
+        const station=shiftStation(shift);
+        const object=world.district.actions.find(a=>a.key===station)!;
+        state={...state,location:{map:'district',x:object.x,y:object.y}};
+        command({type:'task',station,choice:taskData(shift).correct,shift:shiftId,ordinal:i},'task-'+i);
+      }
+      expect(state.balance).toBe(500000+careerDefinition(job.id)!.wage);
+      expect(state.careers?.[job.id]).toEqual({xp:60,shifts:1});
+      const settled=state;
+      expect(()=>command({type:'task',station:`career-${job.id}-${length-1}`,choice:'retry',shift:shiftId,ordinal:length-1},'replay')).toThrow('sudah berubah');
+      expect(state).toBe(settled);
+      expect(state.ledger.filter(e=>e.reason==='wage')).toHaveLength(1);
+    });
+  }
+});
+
+describe('career command validation',()=> {
+  const requestId='a0000000-0000-4000-8000-000000000001';
+  const shift='a0000000-0000-4000-8000-000000000002';
+  const parse=(station:string,ordinal:number)=>parseCommand({requestId,expectedVersion:0,action:{type:'task',station,ordinal,shift,choice:'test'}});
+  it('accepts valid stations for all public careers and rejects unknown station keys',()=> {
+    for(const job of publicJobs) for(let i=0;i<job.tasks.length;i++) expect(parse('career-'+job.id+'-'+i,i)).toBeDefined();
+    for(const station of ['career-unknown-0','career-cleaning-3','merchant-plot-61-61']) expect(parse(station,0)).toBeUndefined();
+    expect(parse('career-cleaning-0',-1)).toBeUndefined();
   });
 });
