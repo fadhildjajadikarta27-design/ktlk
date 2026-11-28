@@ -52,12 +52,13 @@ function text(ctx: Canvas, x: number, y: number, value: string, size: number, co
   ctx.fillText(value, x, y);
 }
 
-export function groundTexture(scene: Phaser.Scene, map: MapData) {
-  const key = 'terrain-' + map.id;
-  const left = -map.height * 32;
-  const top = -17;
+export function groundTexture(scene: Phaser.Scene, map: MapData, x0 = 0, y0 = 0, width = map.width, height = map.height) {
+  const key = `terrain-${map.id}-${x0}-${y0}-${width}-${height}`;
+  const origin = project(x0, y0);
+  const left = origin.x - height * 32;
+  const top = origin.y - 17;
   if (!scene.textures.exists(key)) {
-    const texture = scene.textures.createCanvas(key, (map.width + map.height) * 32, (map.width + map.height) * 16 + 30)!;
+    const texture = scene.textures.createCanvas(key, (width + height) * 32, (width + height) * 16 + 30)!;
     const ctx = texture.context;
     if (map.id !== 'district') {
       ctx.save();
@@ -66,8 +67,8 @@ export function groundTexture(scene: Phaser.Scene, map: MapData) {
       box(ctx, offset(.39, .39, -30), 9.22, 9.22, 5, ['#8d6c51', '#645244', '#55493c']);
       ctx.restore();
     }
-    for (let y = 0; y < map.height; y++) {
-      for (let x = 0; x < map.width; x++) {
+    for (let y = y0; y < y0 + height; y++) {
+      for (let x = x0; x < x0 + width; x++) {
         const color = map.ground[y * map.width + x];
         if (!color) continue;
         const point = project(x, y);

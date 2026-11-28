@@ -36,6 +36,9 @@ export class Neighborhood extends Phaser.Scene {
   private animationTime = 0;
   private stopped = false;
   private hasMap = false;
+  private terrainChunks = new Map<string, Phaser.GameObjects.Image>();
+  private chunkSignature = '';
+  private readonly chunkSize = 12;
   private unsubscribe?: () => void;
 
   constructor(private world: World, private session: GameSession, private hooks: Hooks) {
@@ -57,6 +60,7 @@ export class Neighborhood extends Phaser.Scene {
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
       this.stopped = true;
       this.unsubscribe?.();
+      this.clearTerrainChunks();
       this.hasMap = false;
       this.input.off('pointerdown', this.pointer, this);
       this.scale.off('resize', this.fit, this);
@@ -68,6 +72,7 @@ export class Neighborhood extends Phaser.Scene {
     const entering = this.hasMap;
     this.hasMap = true;
     this.map = this.world[state.location.map];
+    this.clearTerrainChunks();
     this.group.clear(true, true);
     this.position = recover(this.map, state.location);
     this.path = [];
@@ -78,7 +83,7 @@ export class Neighborhood extends Phaser.Scene {
     this.movementEpoch++;
     this.near = undefined;
     this.hooks.onNear(undefined);
-    this.group.add(groundTexture(this, this.map));
+    if (this.map.id !== 'district') this.group.add(groundTexture(this, this.map));
     for (const object of [...this.map.decor, ...this.map.foreground, ...this.map.actions.filter(({ art }) => art)]) {
       this.group.add(objectSprite(this, object));
     }
@@ -91,9 +96,53 @@ export class Neighborhood extends Phaser.Scene {
     this.pins = this.map.actions.map((object) => this.addPin(object));
     this.paintPlayer(this.position, false);
     this.fit();
+    this.updateTerrainChunks();
     if (entering && !state.preferences.reducedMotion) this.cameras.main.fadeIn(190, 47, 70, 55);
     this.updatePins();
     this.updateNear();
+  }
+
+  private clearTerrainChunks() {
+    for (const image of this.terrainChunks.values()) {
+      const key = image.texture.key;
+      this.group.remove(image, true, true);
+      this.textures.remove(key);
+    }
+    this.terrainChunks.clear();
+    this.chunkSignature = '';
+  }
+
+  private updateTerrainChunks() {
+    if (!this.hasMap || this.map.id !== 'district') return;
+    const camera = this.cameras.main;
+    const halfW = camera.width / (2 * camera.zoom) + 128;
+    const halfH = camera.height / (2 * camera.zoom) + 128;
+    const corners = [-1, 1].flatMap(dx => [-1, 1].map(dy =>
+      unproject(this.aim.x + dx * halfW, this.aim.y + dy * halfH)));
+    const size = this.chunkSize;
+    const minX = Math.max(0, Math.floor(Math.min(...corners.map(p => p.x)) / size));
+    const minY = Math.max(0, Math.floor(Math.min(...corners.map(p => p.y)) / size));
+    const maxX = Math.min(Math.ceil(this.map.width / size) - 1, Math.floor(Math.max(...corners.map(p => p.x)) / size));
+    const maxY = Math.min(Math.ceil(this.map.height / size) - 1, Math.floor(Math.max(...corners.map(p => p.y)) / size));
+    const signature = [minX,minY,maxX,maxY].join(':');
+    if (signature === this.chunkSignature) return;
+    this.chunkSignature = signature;
+    const needed = new Set<string>();
+    for (let y = minY; y <= maxY; y++) for (let x = minX; x <= maxX; x++) needed.add(x + ':' + y);
+    for (const [id, image] of this.terrainChunks) {
+      if (needed.has(id)) continue;
+      const key = image.texture.key;
+      this.group.remove(image, true, true);
+      this.textures.remove(key);
+      this.terrainChunks.delete(id);
+    }
+    for (const id of needed) {
+      if (this.terrainChunks.has(id)) continue;
+      const [x,y] = id.split(':').map(Number).map(n => n * size);
+      const image = groundTexture(this, this.map, x,y,Math.min(size,this.map.width-x),Math.min(size,this.map.height-y));
+      this.group.add(image);
+      this.terrainChunks.set(id,image);
+    }
   }
 
   private fit() {
@@ -108,9 +157,9 @@ export class Neighborhood extends Phaser.Scene {
     const camera = this.cameras.main;
     const portrait = camera.width < 650;
     if (this.map.id === 'district') {
-      const edgeX = 47 * 32 - camera.width / (2 * camera.zoom);
+      const edgeX = Math.max(0, (this.map.width - 1) * 32 - camera.width / (2 * camera.zoom));
       const edgeY = camera.height / (2 * camera.zoom);
-      return { x: Phaser.Math.Clamp(point.x + (portrait ? 0 : 70), -edgeX, edgeX), y: Phaser.Math.Clamp(point.y - (portrait ? 32 : 57), edgeY, 47 * 32 - edgeY) };
+      return { x: Phaser.Math.Clamp(point.x + (portrait ? 0 : 70), -edgeX, edgeX), y: Phaser.Math.Clamp(point.y - (portrait ? 32 : 57), edgeY, (this.map.width + this.map.height - 2) * 16 - edgeY) };
     }
     return { x: point.x * (portrait ? .55 : .27) + (portrait ? 0 : 62), y: 99 + (point.y - 176) * .28 };
   }
@@ -317,6 +366,7 @@ export class Neighborhood extends Phaser.Scene {
     this.aim.x = Phaser.Math.Linear(this.aim.x, target.x, lerp);
     this.aim.y = Phaser.Math.Linear(this.aim.y, target.y, lerp);
     this.cameras.main.centerOn(this.aim.x, this.aim.y);
+    this.updateTerrainChunks();
   }
 }
 
