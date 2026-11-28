@@ -11,8 +11,10 @@ const appUrl = new URL(origin ?? 'http://invalid');
 const validOrigin = origin === appUrl.origin &&
   (appUrl.protocol === 'https:' || (appUrl.protocol === 'http:' && ['127.0.0.1', 'localhost', '[::1]'].includes(appUrl.hostname)));
 
-if (!token || !origin || !validOrigin || !serviceKey || apiUrl.protocol !== 'http:' || !localHosts.includes(apiUrl.hostname)) {
-  throw new Error('Kotaloka requires local Supabase and a test bot token.');
+const localApi = apiUrl.protocol === 'http:' && localHosts.includes(apiUrl.hostname);
+const cloudApi = apiUrl.protocol === 'https:' && /^[a-z0-9]+\.supabase\.co$/.test(apiUrl.hostname) && !apiUrl.port;
+if (!token || !origin || !validOrigin || !serviceKey || (!localApi && !cloudApi) || apiUrl.username || apiUrl.password || (cloudApi && appUrl.protocol !== 'https:')) {
+  throw new Error('Kotaloka requires a trusted Supabase endpoint, valid app origin and bot token.');
 }
 
 Deno.serve(createHandler({ token, origin, rpc: createSupabaseRpc(apiUrl, serviceKey), world }));
