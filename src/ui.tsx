@@ -264,7 +264,7 @@ export function App({ world, session, persistent }: { world: World; session: Gam
 
   function guide(key: string) {
     const object = waypoint(world, state.location.map, key);
-    if (!object) return;
+    if (!object || key.startsWith('merchant-plot-')) return;
     setNav(key);
     close();
     if (modal) scene.current?.lock(inactive || offline || document.hidden);
@@ -273,7 +273,7 @@ export function App({ world, session, persistent }: { world: World; session: Gam
 
   function interact(object: WorldObject) {
     const current = session.get();
-    if (!inRange(world[current.location.map], current.location, object)) return;
+    if (object.key.startsWith('merchant-plot-') || !inRange(world[current.location.map], current.location, object)) return;
     unlockAudio();
     sound('click', state.preferences.sound);
     setIssue('');

@@ -9,7 +9,7 @@ export async function onRequest({ request }) {
   const path = new URL(request.url).pathname;
   const method = routes.get(path);
   const reply = (error, status) => Response.json({ error }, {
-    status, headers: { 'Cache-Control': 'no-store' },
+    status, headers: { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' },
   });
   if (!method) return reply('Halaman tidak tersedia.', 404);
   if (request.method !== method) return reply('Metode tidak tersedia.', 405);
@@ -25,10 +25,10 @@ export async function onRequest({ request }) {
   try {
     const response = await fetch(upstream + path.slice('/api/kotaloka'.length), {
       method, headers, body: method === 'POST' ? request.body : undefined,
-      redirect: 'manual',
+      redirect: 'manual', signal: AbortSignal.timeout(4000),
     });
     if (response.status >= 300 && response.status < 400) return reply('Simpanan server tidak tersedia.', 503);
-    const output = new Headers({ 'Cache-Control': 'no-store' });
+    const output = new Headers({ 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
     const contentType = response.headers.get('content-type');
     if (contentType) output.set('content-type', contentType);
     const cookie = response.headers.get('set-cookie');

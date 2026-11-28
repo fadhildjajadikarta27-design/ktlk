@@ -248,7 +248,7 @@ export class Neighborhood extends Phaser.Scene {
 
   guide(object: WorldObject) {
     if (!this.hasMap || this.locked) return;
-    if (!this.map.actions.some(({ key }) => key === object.key)) return;
+    if (object.key.startsWith('merchant-plot-') || !this.map.actions.some(({ key }) => key === object.key)) return;
     const path = approach(this.map, this.next?.to ?? this.position, object);
     if (!path) {
       this.hooks.onMessage('Jalur menuju lokasi ini terhalang.');
