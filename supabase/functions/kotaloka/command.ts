@@ -1,4 +1,4 @@
-import { stations, type Action, type Command } from '../_shared/game.ts';
+import { validCharacterName, stations, type Action, type Command } from '../_shared/game.ts';
 import { mapIds, type MapId } from '../_shared/world.ts';
 
 export const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
@@ -26,6 +26,10 @@ function parseAction(data: Record<string, unknown>): ClientAction | undefined {
     case 'phone':
     case 'skip':
       return { type };
+    case 'character': {
+      if (typeof data.name === 'string' && validCharacterName(data.name) && (data.gender === 'male' || data.gender === 'female')) return { type, name: data.name, gender: data.gender };
+      return;
+    }
     case 'step': {
       const { map, x, y } = record(data.location);
       if (mapIds.includes(map as MapId) && typeof x === 'number' && typeof y === 'number' &&

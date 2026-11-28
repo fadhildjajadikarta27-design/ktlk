@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { demoQuote, LocalBackend, storageKey, VersionConflict } from '../src/domain/backend';
 import { apply, initial, rentGraceLeft, rules, scoreShift, stations, taskData, type State, type Action } from '../supabase/functions/_shared/game';
-import { approach, distance, mapIds, parseMap, pathfind, project, recover, unproject, walkable, type MapId, type World } from '../supabase/functions/_shared/world';
+import { approach, canStep, mapIds, parseMap, pathfind, project, recover, unproject, walkable, type MapId, type World } from '../supabase/functions/_shared/world';
 
 const world = Object.fromEntries(mapIds.map((id) => [
   id, parseMap(id, JSON.parse(readFileSync(new URL('../public/maps/' + id + '.tmj', import.meta.url), 'utf8'))),
@@ -24,7 +24,7 @@ describe('isometric world', () => {
         expect(route, map.id + ':' + object.key).toBeDefined();
         let from = { x: map.spawn.x, y: map.spawn.y };
         for (const to of route ?? []) {
-          expect(distance(from, to)).toBe(1);
+          expect(canStep(map, from, to)).toBe(true);
           expect(walkable(map, to)).toBe(true);
           from = to;
         }
@@ -182,5 +182,17 @@ describe('local command and quote contracts', () => {
     });
     for (const quantity of [0, 1.5, 9, NaN]) expect(() => demoQuote({ ...data, quantity }, 0, 'DEMO')).toThrow('stok');
     expect(() => demoQuote({ productId: 'cup', variantId: 'clay', quantity: 1 }, 0, 'DEMO')).toThrow('stok');
+  });
+});
+
+ describe('character creation', () => {
+  it('saves a valid profile once and rejects invalid names and repeat creation', () => {
+    const before = initial(world);
+    const action = {type:'character',name:'Rara Melati',gender:'female'} as const;
+    const after = apply(before,action,world,'character',0).state;
+    expect(after.character).toEqual({name:'Rara Melati',gender:'female'});
+    expect(after.balance).toBe(before.balance);
+    expect(() => apply(after,action,world,'repeat',0)).toThrow();
+    expect(() => apply(before,{...action,name:'<script>'},world,'bad',0)).toThrow();
   });
 });

@@ -11,7 +11,7 @@ type Hooks = {
   onMessage: (text: string) => void;
 };
 type Pin = { object: WorldObject; visual: Phaser.GameObjects.Container; label: Phaser.GameObjects.Text };
-type Step = { from: Point; to: Point; elapsed: number };
+type Step = { from: Point; to: Point; elapsed: number; duration: number };
 const WALK_MS = 146;
 
 export class Neighborhood extends Phaser.Scene {
@@ -26,11 +26,11 @@ export class Neighborhood extends Phaser.Scene {
   private path: Point[] = [];
   private intent?: WorldObject;
   private selected?: string;
+  private autoInteract = false;
   private next?: Step;
   private direction = 0;
   private near?: WorldObject;
   private keys = new Set<string>();
-  private joystick = { x: 0, y: 0 };
   private locked = false;
   private pending?: Point;
   private stopped = false;
@@ -89,6 +89,7 @@ export class Neighborhood extends Phaser.Scene {
     this.group.clear(true, true);
     this.position = recover(this.map, state.location);
     this.path = [];
+    this.autoInteract = false;
     this.intent = undefined;
     this.next = undefined;
     this.pending = undefined;
@@ -102,7 +103,7 @@ export class Neighborhood extends Phaser.Scene {
     this.base = this.add.graphics().setDepth(99999);
     this.group.addMultiple([this.route, this.base]);
     const point = project(this.position.x, this.position.y);
-    this.player = this.add.image(point.x, point.y, personTexture(this, 'player')).setOrigin(.5, 68 / 76);
+    this.player = this.add.image(point.x, point.y, personTexture(this, state.character?.gender === 'female' ? 'player-female' : 'player')).setOrigin(.5, 68 / 76);
     this.group.add(this.player);
     this.pins = this.map.actions.map((object) => this.addPin(object));
     this.paintPlayer(this.position, false);
@@ -169,7 +170,6 @@ export class Neighborhood extends Phaser.Scene {
   lock(value: boolean) {
     this.locked = value;
     this.keys.clear();
-    this.joystick = { x: 0, y: 0 };
     if (!value || !this.hasMap) return;
     this.cancelRoute();
     if (this.next) {
@@ -205,11 +205,12 @@ export class Neighborhood extends Phaser.Scene {
     if (pin) {
       const here = !this.next && !this.pending && inRange(this.map, this.position, pin.object);
       if (here) this.hooks.onAction(pin.object);
-      else this.guide(pin.object);
+      else { this.guide(pin.object); this.autoInteract = this.intent?.key === pin.object.key; }
       return;
     }
     const tile = unproject(pos.x, pos.y);
     this.intent = undefined;
+    this.autoInteract = false;
     this.path = pathfind(this.map, this.next?.to ?? this.pending ?? this.position, { x: Math.round(tile.x), y: Math.round(tile.y) }) ?? [];
     this.drawRoute();
   }
@@ -223,14 +224,10 @@ export class Neighborhood extends Phaser.Scene {
       return;
     }
     this.path = path;
+    this.autoInteract = false;
     this.intent = object;
     this.drawRoute();
     this.updateNear();
-  }
-
-  setJoystick(x: number, y: number) {
-    this.joystick = { x, y };
-    if (x || y) this.cancelRoute();
   }
 
   activate() {
@@ -241,6 +238,7 @@ export class Neighborhood extends Phaser.Scene {
   private cancelRoute() {
     if (!this.path.length && !this.intent) return;
     this.path = [];
+    this.autoInteract = false;
     this.intent = undefined;
     this.drawRoute();
     this.updateNear();
@@ -275,8 +273,8 @@ export class Neighborhood extends Phaser.Scene {
 
   private manual(): Point | undefined {
     const has = (...keys: string[]) => keys.some((key) => this.keys.has(key));
-    const x = this.joystick.x + Number(has('d', 'arrowright')) - Number(has('a', 'arrowleft'));
-    const y = this.joystick.y + Number(has('s', 'arrowdown')) - Number(has('w', 'arrowup'));
+    const x = Number(has('d', 'arrowright')) - Number(has('a', 'arrowleft'));
+    const y = Number(has('s', 'arrowdown')) - Number(has('w', 'arrowup'));
     if (Math.hypot(x, y) < .23) return;
     const candidates = directions.map((direction, index) => {
       const screen = project(direction.x, direction.y);
@@ -291,8 +289,8 @@ export class Neighborhood extends Phaser.Scene {
   private paintPlayer(point: Point, walking: boolean) {
     const pos = project(point.x, point.y);
     const moving = walking && !this.session.get().preferences.reducedMotion;
-    const frame = moving ? 1 + Math.floor((this.next!.elapsed / WALK_MS) * 4) % 4 : 0;
-    this.player.setPosition(pos.x, pos.y).setTexture(personTexture(this, 'player', this.direction, frame)).setDepth(pos.y * 10 + 5);
+    const frame = moving ? 1 + Math.floor(this.next!.elapsed / 48) % 4 : 0;
+    this.player.setPosition(pos.x, pos.y).setTexture(personTexture(this, this.session.get().character?.gender === 'female' ? 'player-female' : 'player', this.direction, frame)).setDepth(pos.y * 10 + 5);
     this.base.clear();
     this.base.lineStyle(1.3, 0xffd795, .9).strokeEllipse(pos.x, pos.y + 2, 23, 8);
   }
@@ -302,15 +300,25 @@ export class Neighborhood extends Phaser.Scene {
     if (!this.next && !this.pending) {
       const target = this.manual() ?? this.path.shift();
       if (target && walkable(this.map, target)) {
-        this.next = { from: this.position, to: target, elapsed: 0 };
-        this.direction = directions.findIndex((item) => item.x === target.x - this.position.x && item.y === target.y - this.position.y);
+        const dx = target.x - this.position.x, dy = target.y - this.position.y;
+        const vector = project(dx, dy);
+        this.next = { from: this.position, to: target, elapsed: 0, duration: Math.max(110, WALK_MS * Math.hypot(vector.x, vector.y) / Math.hypot(32, 16)) };
+        this.direction = dx + dy >= 0 ? (dx - dy >= 0 ? 0 : 1) : (dx - dy >= 0 ? 2 : 3);
         this.drawRoute();
-      } else this.updateNear();
+      } else {
+        this.updateNear();
+        if (this.autoInteract && this.intent && inRange(this.map, this.position, this.intent)) {
+          const object = this.intent;
+          this.autoInteract = false;
+          this.intent = undefined;
+          this.hooks.onAction(object);
+        }
+      }
     }
     if (this.next) {
-      this.next.elapsed = Math.min(WALK_MS, this.next.elapsed + Math.min(delta, 40));
+      this.next.elapsed = Math.min(this.next.duration, this.next.elapsed + Math.min(delta, 40));
       const { from, to, elapsed } = this.next;
-      const t = elapsed / WALK_MS;
+      const t = elapsed / this.next.duration;
       this.paintPlayer({ x: Phaser.Math.Linear(from.x, to.x, t), y: Phaser.Math.Linear(from.y, to.y, t) }, t < 1);
       if (t === 1) {
         this.pending = to;

@@ -53,6 +53,14 @@ export function walkable(map: MapData, { x, y }: Point): boolean {
   return Number.isInteger(x) && Number.isInteger(y) && x >= 0 && y >= 0 && x < map.width && y < map.height && !map.blocked[y * map.width + x];
 }
 
+export function canStep(map: MapData, from: Point, to: Point): boolean {
+  const dx = to.x - from.x, dy = to.y - from.y;
+  if (!walkable(map, from) || !walkable(map, to) || Math.max(Math.abs(dx), Math.abs(dy)) !== 1) return false;
+  return !dx || !dy || (walkable(map, { x: from.x + dx, y: from.y }) && walkable(map, { x: from.x, y: from.y + dy }));
+}
+const routeDirections = [...directions, {x:1,y:1},{x:1,y:-1},{x:-1,y:1},{x:-1,y:-1}];
+const screenDistance = (a: Point, b: Point) => Math.hypot((a.x-b.x-a.y+b.y)*32, (a.x-b.x+a.y-b.y)*16);
+
 export function recover(map: MapData, point: Point): Point {
   return walkable(map, point) ? { x: point.x, y: point.y } : { x: map.spawn.x, y: map.spawn.y };
 }
@@ -67,7 +75,7 @@ export function pathfind(map: MapData, start: Point, end: Point): Point[] | unde
   const key = ({ x, y }: Point) => y * map.width + x;
   const startKey = key(start);
   const endKey = key(end);
-  const open = new Map([[startKey, { ...start, cost: 0, estimate: distance(start, end) }]]);
+  const open = new Map([[startKey, { ...start, cost: 0, estimate: screenDistance(start, end) }]]);
   const costs = new Map([[startKey, 0]]);
   const parents = new Map<number, number>();
   while (open.size) {
@@ -82,14 +90,14 @@ export function pathfind(map: MapData, start: Point, end: Point): Point[] | unde
       return path.reverse();
     }
     open.delete(index);
-    for (const direction of directions) {
+    for (const direction of routeDirections) {
       const next = { x: best.x + direction.x, y: best.y + direction.y };
       const nextKey = key(next);
-      const cost = best.cost + 1;
-      if (!walkable(map, next) || cost >= (costs.get(nextKey) ?? Infinity)) continue;
+      const cost = best.cost + screenDistance(best, next);
+      if (!canStep(map, best, next) || cost >= (costs.get(nextKey) ?? Infinity)) continue;
       costs.set(nextKey, cost);
       parents.set(nextKey, index);
-      open.set(nextKey, { ...next, cost, estimate: cost + distance(next, end) });
+      open.set(nextKey, { ...next, cost, estimate: cost + screenDistance(next, end) });
     }
   }
   return undefined;

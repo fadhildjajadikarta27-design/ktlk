@@ -1,4 +1,4 @@
-import { type Location, type World, type WorldObject, distance, inRange, walkable } from './world.ts';
+import { type Location, type World, type WorldObject, canStep, inRange, walkable } from './world.ts';
 
 export const rules = {
   startingKC: 500000, foodPrice: 15000, day: 1800, hungerPeriod: 300, hungerDrop: 5,
@@ -20,7 +20,12 @@ export interface Shift {
 export interface LedgerEntry {
   id: string; reason: 'grant' | 'wage' | 'food' | 'rent'; delta: number; after: number; at: number;
 }
+export type Character = { name: string; gender: 'male' | 'female' };
+export function validCharacterName(name: string): boolean {
+  return name === name.trim() && /^[\p{L}\p{M}\p{N}][\p{L}\p{M}\p{N} .'-]{1,23}$/u.test(name);
+}
 export interface State {
+  character?: Character;
   schema: 1; version: number; location: Location; active: number; clock: number; energy: number;
   satiety: number; happiness: number; reputation: number; balance: number; ledger: LedgerEntry[];
   rentDue: number; application: 'none' | 'accepted'; shift: Shift | null; cooldown: number;
@@ -30,6 +35,7 @@ export interface State {
   preferences: { reducedMotion: boolean; sound: boolean };
 }
 export type Action =
+  | { type: 'character'; name: string; gender: Character['gender'] }
   | { type: 'step'; location: Location }
   | { type: 'tick'; seconds: number }
   | { type: 'interact'; object: string; action: 'enter' | 'talk' | 'apply' | 'start' | 'buy' | 'meal' | 'rest' | 'sleep' | 'inspect' }
@@ -172,8 +178,12 @@ export function apply(previous: State, action: Action, world: World, id: string,
   const map = world[state.location.map];
   let feedback: string | undefined;
   switch (action.type) {
+    case 'character':
+      if (state.character || !validCharacterName(action.name) || !['male', 'female'].includes(action.gender)) throw new Error('Profil karakter tidak valid atau sudah dibuat.');
+      state.character = { name: action.name, gender: action.gender };
+      break;
     case 'step':
-      if (action.location.map !== map.id || !walkable(map, action.location) || distance(state.location, action.location) !== 1) throw new Error('Jalur tidak dapat dilewati.');
+      if (action.location.map !== map.id || !canStep(map, state.location, action.location)) throw new Error('Jalur tidak dapat dilewati.');
       state.location = action.location;
       state.restUntil = null;
       state.tutorial.moved = true;

@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState, useSyncExternalStore, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import {
-  ArrowDown, ArrowDownLeft, ArrowLeft, ArrowRight, ArrowUp, BedDouble, BookOpen, BriefcaseBusiness, Check,
+  ArrowDownLeft, ArrowRight, ArrowUp, BedDouble, BookOpen, BriefcaseBusiness, Check,
   ChevronRight, CircleHelp, Coins, Compass, DoorOpen, House, Leaf, LocateFixed, MapPin, Map as MapIcon,
   Package, Play, Settings, ShoppingBag, Smartphone, Sun, Target, UserRound, Utensils, X, Zap,
 } from 'lucide-react';
@@ -87,40 +87,6 @@ function ProductArt({ product }: { product: Product }) {
       {product.id === 'cup' && <><path d="M93 43c29-12 33 28-2 23" fill="none" stroke="#4d6c59" strokeWidth="8" /><path d="M39 38h59l-5 29q-4 16-25 18-22-2-25-18Z" fill="#76927b" stroke="#466354" strokeWidth="2" /><ellipse cx="68.5" cy="38" rx="30" ry="10" fill="#bfd0a3" stroke="#526c58" strokeWidth="2" /><ellipse cx="68.5" cy="39" rx="24" ry="6" fill="#705241" /><path d="M47 65q19 9 48-1" fill="none" stroke="#d8c691" strokeWidth="3" /></>}
     </svg>
   </div>;
-}
-
-function Joystick({ onChange }: { onChange: (x: number, y: number) => void }) {
-  const [point, setPoint] = useState({ x: 0, y: 0 });
-  const pointer = useRef<number | null>(null);
-  const move = (event: ReactPointerEvent<HTMLButtonElement>) => {
-    const bounds = event.currentTarget.getBoundingClientRect();
-    const x = (event.clientX - bounds.left - bounds.width / 2) / 29;
-    const y = (event.clientY - bounds.top - bounds.height / 2) / 29;
-    const length = Math.max(1, Math.hypot(x, y));
-    setPoint({ x: x / length, y: y / length });
-    onChange(x / length, y / length);
-  };
-  const stop = () => {
-    pointer.current = null;
-    setPoint({ x: 0, y: 0 });
-    onChange(0, 0);
-  };
-  return <button className="joystick" aria-label="Joystick gerak"
-    onPointerDown={(event) => {
-      if (pointer.current !== null) return;
-      unlockAudio();
-      pointer.current = event.pointerId;
-      event.currentTarget.setPointerCapture(event.pointerId);
-      move(event);
-    }}
-    onPointerMove={(event) => { if (pointer.current === event.pointerId) move(event); }}
-    onPointerUp={(event) => { if (pointer.current === event.pointerId) stop(); }}
-    onPointerCancel={(event) => { if (pointer.current === event.pointerId) stop(); }}
-    onLostPointerCapture={stop}>
-    <ArrowUp className="joy-up" size={12} /><ArrowDown className="joy-down" size={12} />
-    <ArrowLeft className="joy-left" size={12} /><ArrowRight className="joy-right" size={12} />
-    <span style={{ transform: 'translate(' + point.x * 22 + 'px,' + point.y * 22 + 'px)' }}><LocateFixed size={17} /></span>
-  </button>;
 }
 
 function Dialog({ title, eyebrow, close, children }: { title: string; eyebrow: string; close: () => void; children: ReactNode }) {
@@ -378,7 +344,7 @@ export function App({ world, session, persistent }: { world: World; session: Gam
       case 'Usaha': return <div className="info"><strong>Usaha di Kampung Melati</strong><p>Prototipe ini membuka pekerjaan warung dan kunjungan ke toko. Kepemilikan usaha direncanakan untuk fase berikutnya.</p></div>;
       case 'Inventaris': return <><div className="info"><strong>Dompet Kota Cash</strong><p>{kc(state.balance)}</p></div><h3>Riwayat KC</h3><div className="ledger">{[...state.ledger].reverse().slice(0, 8).map((entry) =>
         <div key={entry.id}><span>{{ grant: 'Modal awal', wage: 'Upah warung', food: 'Makanan', rent: 'Sewa kos' }[entry.reason]}</span><strong>{entry.delta > 0 ? '+' : '−'} {kc(Math.abs(entry.delta))}</strong></div>)}</div></>;
-      case 'Profil': return <div className="info"><strong>Warga Melati</strong><p>{state.shifts} shift tuntas · {state.xp} XP · Reputasi {state.reputation}</p>
+      case 'Profil': return <div className="info"><strong>{state.character?.name ?? 'Warga Melati'}</strong><p>{state.shifts} shift tuntas · {state.xp} XP · Reputasi {state.reputation}</p>
         <p>Kebahagiaan {state.happiness}/100 · Sewa {kc(rules.rentPrice)} pada hari {state.rentDue + 1}.</p>
         {grace !== undefined && <p>{grace > 0 ? 'Masa tenggang sewa tersisa ' + grace + ' hari.' : 'Sewa tertunggak. Kamu tetap dapat tinggal di kos dan bekerja untuk memulihkan saldo.'}</p>}
       </div>;
@@ -459,7 +425,7 @@ export function App({ world, session, persistent }: { world: World; session: Gam
         </div>
       </aside>
       {message && <div className="toast" role="status"><span><Check size={14} /></span>{message}</div>}
-      <div className="controls-left"><Joystick onChange={(x, y) => scene.current?.setJoystick(x, y)} /><small>Ketuk jalan untuk bergerak</small></div>
+      <div className="controls-left"><small>Ketuk jalan untuk bergerak</small></div>
       {remainingRest !== null && <div className="rest-status" role="status">Istirahat · {remainingRest} dtk</div>}
       {near && <button className="near-button" onClick={() => scene.current?.activate()}><kbd>E</kbd><span>{near.label}</span><ArrowUp size={16} /></button>}
       <button className="map-card" onClick={() => openPhone('Peta')} aria-label="Buka minimap">
@@ -479,7 +445,7 @@ export function App({ world, session, persistent }: { world: World; session: Gam
     {modal && <Dialog
       title={modal.type === 'phone' ? 'Ponsel' : modal.type === 'action' ? modal.object.label : modal.type === 'product' ? modal.product.name : modal.type === 'help' ? 'Cara main' : modal.type === 'quote' ? 'Estimasi demo' : 'QRIS demo'}
       eyebrow={modal.type === 'phone' ? 'Aplikasi warga' : modal.type === 'product' || modal.type === 'quote' || modal.type === 'qris' ? 'Produk fisik · IDR' : mapNames[state.location.map]} close={close}>
-      {modal.type === 'help' && <div className="mission-checks"><div><Compass size={18} /> Ketuk ubin atau gunakan joystick, WASD, dan tombol panah.</div><div><DoorOpen size={18} /> Dekati tanda emas. Ketuk lagi atau tekan E untuk interaksi.</div><div><Smartphone size={18} /> Buka ponsel melalui tombol bawah atau tekan P.</div><div><BookOpen size={18} /> {persistent ? 'Progres disimpan otomatis ke akun Telegrammu.' : 'Progres disimpan otomatis di browser ini.'}</div></div>}
+      {modal.type === 'help' && <div className="mission-checks"><div><Compass size={18} /> Ketuk lokasi tujuan untuk berjalan.</div><div><DoorOpen size={18} /> Dekati tanda emas. Ketuk lagi atau tekan E untuk interaksi.</div><div><Smartphone size={18} /> Buka ponsel melalui tombol bawah atau tekan P.</div><div><BookOpen size={18} /> {persistent ? 'Progres disimpan otomatis ke akun Telegrammu.' : 'Progres disimpan otomatis di browser ini.'}</div></div>}
       {modal.type === 'phone' && <><div className="phone-tabs" aria-label="Aplikasi ponsel">{phoneTabs.map(({ key, icon: Icon }) =>
         <button key={key} aria-pressed={modal.tab === key} onClick={() => { setIssue(''); setModal({ type: 'phone', tab: key }); }}><Icon size={19} />{key}</button>)}</div>{phoneBody(modal.tab)}</>}
       {modal.type === 'action' && actionBody(modal.object)}
