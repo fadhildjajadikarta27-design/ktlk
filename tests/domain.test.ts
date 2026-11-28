@@ -1,7 +1,8 @@
+import { publicJobs, careerDefinition } from '../supabase/functions/_shared/careers';
 import { readFileSync } from 'node:fs';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { demoQuote, LocalBackend, storageKey, VersionConflict } from '../src/domain/backend';
-import { apply, initial, rentGraceLeft, rules, scoreShift, stations, taskData, type State, type Action } from '../supabase/functions/_shared/game';
+import { apply, initial, rentGraceLeft, rules, scoreShift, stations, taskData, shiftStation, shiftLength, type State, type Action } from '../supabase/functions/_shared/game';
 import { approach, canStep, mapIds, parseMap, pathfind, project, recover, unproject, walkable, type MapId, type World } from '../supabase/functions/_shared/world';
 
 const world = Object.fromEntries(mapIds.map((id) => [
@@ -195,4 +196,40 @@ describe('local command and quote contracts', () => {
     expect(() => apply(after,action,world,'repeat',0)).toThrow();
     expect(() => apply(before,{...action,name:'<script>'},world,'bad',0)).toThrow();
   });
+});
+
+describe('V2 city and public careers', () => {
+  it('preserves the original spawn and reserves 64 brand plots outside public workplaces', () => {
+    const map = world.district;
+    expect([map.width,map.height]).toEqual([192,192]);
+    expect(map.spawn).toMatchObject({x:20,y:21});
+    const plots = map.actions.filter(a=>a.key.startsWith('merchant-plot-'));
+    expect(plots).toHaveLength(64);
+    expect(plots.every(a=>a.kind==='locked' && !a.target)).toBe(true);
+    for (const job of publicJobs) {
+      expect(job.x).toBeLessThan(48);
+      expect(approach(map,map.spawn,map.actions.find(a=>a.key==='work-'+job.id)!)).toBeDefined();
+    }
+  });
+  for (const job of publicJobs) {
+    it('validates and pays '+job.id+' once, tracking separate career XP', () => {
+      let state: State = {...initial(world), location:{map:'district',x:job.x,y:job.y}};
+      const command = (action: Action, id: string) => { state=apply(state,action,world,id,1000).state; };
+      command({type:'interact',object:'work-'+job.id,action:'start'},'start');
+      const shiftId = state.shift!.id;
+      expect(state.shift?.career).toBe(job.id);
+      expect(()=>command({type:'task',station:shiftStation(state.shift!),choice:taskData(state.shift!).correct,shift:shiftId,ordinal:0},'far')).toThrow('Dekati');
+      const length=shiftLength(state.shift!);
+      for(let i=0;i<length;i++){
+        const shift=state.shift!;
+        const station=shiftStation(shift);
+        const object=world.district.actions.find(a=>a.key===station)!;
+        state={...state,location:{map:'district',x:object.x,y:object.y}};
+        command({type:'task',station,choice:taskData(shift).correct,shift:shiftId,ordinal:i},'task-'+i);
+      }
+      expect(state.balance).toBe(500000+careerDefinition(job.id)!.wage);
+      expect(state.careers?.[job.id]).toEqual({xp:60,shifts:1});
+      expect(state.ledger.filter(e=>e.reason==='wage')).toHaveLength(1);
+    });
+  }
 });

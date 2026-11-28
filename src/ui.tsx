@@ -59,15 +59,15 @@ function goal(state: State): { title: string; detail: string; key?: string; stag
 
 function MiniMap({ state, mode = 'small' }: { state: State; mode?: 'small' | 'large' }) {
   const fallback = state.location.map === 'district' ? state.location : districts.find(({ key }) => key === 'to-' + state.location.map) ?? districts[0];
-  const p = (x: number, y: number) => [86 + (x - y) * 3.18, 59 + (x + y - 46) * 1.43];
+  const p = (x: number, y: number) => [86 + (x - y) * (81/191), 59 + (x + y - 191) * (56/191)];
   const [x, y] = p(fallback.x, fallback.y);
   return <svg className={'mini-svg ' + mode} viewBox="0 0 172 118" role="img" aria-label="Peta Kampung Melati">
     <defs><pattern id={'dots-' + mode} width="8" height="8" patternUnits="userSpaceOnUse"><circle cx="4" cy="4" r=".65" fill="#d4ca8b" opacity=".2" /></pattern></defs>
     <path d="M86 3 167 59 86 115 5 59Z" fill="#53694c" stroke="#6e7f51" strokeWidth="1.2" />
     <path d="M86 3 167 59 86 115 5 59Z" fill={'url(#dots-' + mode + ')'} />
-    <path d="M43 28 127 85 M46 83 132 30" stroke="#a99b73" strokeWidth="10" strokeLinecap="round" />
-    <path d="M43 28 127 85 M46 83 132 30" stroke="#cbb985" strokeWidth="1" opacity=".85" strokeDasharray="3 5" />
-    <path d="m118 62 20 9-9 12-21-8zM53 33l7-6 15 8-7 6zM42 68l11-6 16 9-9 8z" fill="#759162" />
+    {[23,55,87,119,151,183].map(n=> { const a=p(n,0),b=p(n,191),c=p(0,n),d=p(191,n); return <path key={n} d={`M${a.join(",")}L${b.join(",")} M${c.join(",")}L${d.join(",")}`} stroke="#a99b73" strokeWidth="1.5" />; })}
+    
+    {publicJobs.map(job=>{const [x,y]=p(job.x,job.y);return <circle key={job.id} cx={x} cy={y} r="2" fill="#e2b775"/>;})}
     {districts.map((location) => {
       const [dx, dy] = p(location.x, location.y);
       return <circle key={location.key} cx={dx} cy={dy} r="4" fill={location.color} stroke="#344a39" strokeWidth="1.4" />;
@@ -272,7 +272,8 @@ export function App({ world, session, persistent }: { world: World; session: Gam
   }
 
   function interact(object: WorldObject) {
-    if (!inRange(world[state.location.map], state.location, object)) return;
+    const current = session.get();
+    if (!inRange(world[current.location.map], current.location, object)) return;
     unlockAudio();
     sound('click', state.preferences.sound);
     setIssue('');
@@ -391,7 +392,7 @@ export function App({ world, session, persistent }: { world: World; session: Gam
           <button className="primary wide" disabled={busy || state.cooldown > state.active} onClick={() => command('start', 'Shift dimulai. Temui pelanggan di area pesanan.')}>{state.cooldown > state.active ? 'Jeda shift ' + Math.ceil(state.cooldown - state.active) + ' dtk' : 'Mulai bekerja'} <Play size={16} /></button> :
           <button className="primary wide" onClick={() => guide('job-desk')}>Cari lowongan dulu <ArrowRight size={16} /></button>}</>; }
       case 'station': {
-        if (!state.shift || stations[state.shift.ordinal] !== object.key) return <p>Stasiun ini digunakan saat shift aktif.</p>;
+        if (!state.shift || shiftStation(state.shift) !== object.key) return <p>Stasiun ini digunakan saat shift aktif.</p>;
         const task = taskData(state.shift);
         return <><div className="job-meta"><span>Tugas {state.shift.ordinal + 1}/{shiftLength(state.shift)}</span><span>{task.title}</span><span>{countdown} dtk tersisa</span></div><p>{task.clue}</p>
           <div className="list">{task.options.map((option) => <button key={option} className="list-row" disabled={busy} onClick={() => void finishTask(object, option)}>{option}<ChevronRight size={16} /></button>)}</div></>;
