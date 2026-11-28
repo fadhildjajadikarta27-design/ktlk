@@ -30,11 +30,12 @@ export function parseMap(id: MapId, tiled: TiledMap): MapData {
     x: (object.x - 16) / 32, y: (object.y - 16) / 32,
     ...Object.fromEntries((object.properties ?? []).map((property) => [property.name, property.value])),
   }));
-  return {
+  const parsed: MapData = {
     id, width: tiled.width, height: tiled.height, ground: tiles('ground'), decals: tiles('decals'), blocked: tiles('obstacles'),
     decor: objects('decor'), actions: [...objects('interactive'), ...objects('portals')],
     foreground: objects('foreground'), spawn: objects('spawn')[0],
   };
+  return id === 'district' && parsed.width === 48 ? expandDistrict(parsed) : parsed;
 }
 
 export function project(x: number, y: number): Point {
@@ -122,4 +123,50 @@ export function waypoint(world: World, current: MapId, key: string): WorldObject
   if (target.map === current) return target.object;
   const next = current === 'district' ? target.map : 'district';
   return world[current].actions.find((object) => object.target === next);
+}
+
+/** Shared deterministic expansion: same collision grid on client and server.
+ * Original coordinates and portal destinations remain unchanged.
+ */
+export function expandDistrict(old: MapData): MapData {
+  const size = 192;
+  const ground = new Array<number>(size * size);
+  const blocked = new Array<number>(size * size);
+  const decals = new Array<number>(size * size).fill(0);
+  const decor = [...old.decor];
+  const actions = [...old.actions];
+  let id = 100000;
+  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+    const i = y * size + x;
+    if (x < old.width && y < old.height) {
+      const j = y * old.width + x;
+      ground[i] = old.ground[j] ?? 0;
+      blocked[i] = old.blocked[j] ?? 0;
+      decals[i] = old.decals[j] ?? 0;
+      continue;
+    }
+    const road = [23,55,87,119,151,183].some(n => Math.abs(x-n)<=1 || Math.abs(y-n)<=1);
+    const sidewalk = [23,55,87,119,151,183].some(n => Math.abs(x-n)===2 || Math.abs(y-n)===2);
+    const edge = x<2 || y<2 || x>=size-2 || y>=size-2;
+    ground[i] = edge ? 9 : road ? 3 : sidewalk ? 4 : (x*7+y*3)%9<3 ? 2 : 1;
+    blocked[i] = Number(edge);
+  }
+  // Reserve separated storefront plots; no fictional merchant is represented as a real brand.
+  for (let y=61;y<=173;y+=16) for(let x=61;x<=173;x+=16) {
+    const key = 'merchant-plot-'+x+'-'+y;
+    for(let dy=0;dy<7;dy++) for(let dx=0;dx<8;dx++) {
+      const i=(y+dy)*size+x+dx;
+      if(ground[i]===3 || ground[i]===4) continue;
+      ground[i]=4;
+    }
+    actions.push({id:id++,kind:'locked',key,label:'Kavling Brand',x:x+3,y:y+3});
+  }
+  for(let y=50;y<190;y+=12) for(let x=50;x<190;x+=12) {
+    const i=y*size+x;
+    if(ground[i]!==1 && ground[i]!==2) continue;
+    if(actions.some(a=>Math.abs(a.x-x)<6 && Math.abs(a.y-y)<6)) continue;
+    decor.push({id:id++,kind:'tree',key:'tree-'+x+'-'+y,label:'Pohon',x,y,variant:(x+y)%4});
+    blocked[i]=1;
+  }
+  return {...old,width:size,height:size,ground,blocked,decals,decor,actions};
 }
