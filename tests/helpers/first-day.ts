@@ -1,34 +1,33 @@
 import { expect, type Page } from '@playwright/test';
 import { stations, taskData, type State } from '../../supabase/functions/_shared/game';
 
-async function objective(page: Page, title: string, keyboard = false) {
+async function objective(page: Page, title: string) {
   const dialog = page.getByRole('dialog');
   await expect(dialog).toBeHidden();
   const quest = page.locator('.quest');
   if (await quest.getByRole('button', { name: 'Arahkan', exact: true }).isVisible()) {
     await quest.getByRole('button', { name: 'Arahkan', exact: true }).click();
   }
-  if (keyboard) {
-    await expect(page.locator('.near-button')).toContainText(title);
-    await page.keyboard.press('e');
-  } else {
     const interact = quest.getByRole('button', { name: 'Interaksi', exact: true });
     await expect(interact).toBeVisible();
     await interact.click();
-  }
   await expect(dialog.getByRole('heading', { name: title, exact: true })).toBeVisible();
   return dialog;
 }
 
+export async function createCharacter(page: Page) {
+  await page.getByLabel('Nama karakter').fill('Rara Melati');
+  await page.getByLabel('Perempuan').check();
+  await page.getByRole('button', { name: 'Mulai Petualangan' }).click();
+}
+
 export async function playFirstDay(page: Page, readState: () => Promise<State | undefined>, capture?: (name: string) => Promise<void>) {
+  await createCharacter(page);
   await expect(page.getByTestId('world').locator('canvas')).toBeVisible();
   await expect(page.getByTestId('location')).toHaveText('Kos Melati');
   await expect(page.getByTestId('balance')).toHaveText('KC 500.000');
   await capture?.('01-kos-desktop');
-  await page.keyboard.down('d');
-  await expect.poll(async () => (await readState())?.tutorial.moved).toBe(true);
-  await page.keyboard.up('d');
-  await (await objective(page, 'Keluar', true)).getByRole('button', { name: 'Keluar ke kampung' }).click();
+  await (await objective(page, 'Keluar')).getByRole('button', { name: 'Keluar ke kampung' }).click();
   await expect(page.getByTestId('location')).toHaveText('Kampung Melati');
   await expect.poll(async () => (await readState())?.location).toEqual({ map: 'district', x: 20, y: 21 });
   if (capture) {

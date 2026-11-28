@@ -425,16 +425,16 @@ export function App({ world, session, persistent }: { world: World; session: Gam
         </div>
       </aside>
       {message && <div className="toast" role="status"><span><Check size={14} /></span>{message}</div>}
-      <div className="controls-left"><small>Ketuk jalan untuk bergerak</small></div>
+      <div className="controls-left"><small>Ketuk tujuan untuk bergerak</small></div>
       {remainingRest !== null && <div className="rest-status" role="status">Istirahat · {remainingRest} dtk</div>}
-      {near && <button className="near-button" onClick={() => scene.current?.activate()}><kbd>E</kbd><span>{near.label}</span><ArrowUp size={16} /></button>}
+      {near && <button className="near-button" onClick={() => scene.current?.activate()}><span>{near.label}</span><ArrowUp size={16} /></button>}
       <button className="map-card" onClick={() => openPhone('Peta')} aria-label="Buka minimap">
         <div><span><Compass size={14} /> PETA KAMPUNG</span><ArrowUp size={13} /></div>
         <MiniMap state={state} />
       </button>
     </section>
     <footer className="toolbar">
-      <div className="desktop-hint"><span className="keycaps"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></span><span>Gerak</span><kbd>E</kbd><span>Interaksi</span></div>
+      <div className="desktop-hint">Klik atau ketuk tujuan</div>
       <nav aria-label="Menu permainan">
         <button onClick={() => openPhone('Peta')}><MapIcon size={19} /> <span>Peta</span></button>
         <button className="phone-button" onClick={() => openPhone('Misi')}><Smartphone size={20} /> <span>Ponsel</span><kbd>P</kbd></button>
@@ -445,7 +445,7 @@ export function App({ world, session, persistent }: { world: World; session: Gam
     {modal && <Dialog
       title={modal.type === 'phone' ? 'Ponsel' : modal.type === 'action' ? modal.object.label : modal.type === 'product' ? modal.product.name : modal.type === 'help' ? 'Cara main' : modal.type === 'quote' ? 'Estimasi demo' : 'QRIS demo'}
       eyebrow={modal.type === 'phone' ? 'Aplikasi warga' : modal.type === 'product' || modal.type === 'quote' || modal.type === 'qris' ? 'Produk fisik · IDR' : mapNames[state.location.map]} close={close}>
-      {modal.type === 'help' && <div className="mission-checks"><div><Compass size={18} /> Ketuk lokasi tujuan untuk berjalan.</div><div><DoorOpen size={18} /> Dekati tanda emas. Ketuk lagi atau tekan E untuk interaksi.</div><div><Smartphone size={18} /> Buka ponsel melalui tombol bawah atau tekan P.</div><div><BookOpen size={18} /> {persistent ? 'Progres disimpan otomatis ke akun Telegrammu.' : 'Progres disimpan otomatis di browser ini.'}</div></div>}
+      {modal.type === 'help' && <div className="mission-checks"><div><Compass size={18} /> Ketuk lokasi tujuan untuk berjalan.</div><div><DoorOpen size={18} /> Ketuk tanda emas untuk mendekati dan berinteraksi.</div><div><Smartphone size={18} /> Buka ponsel melalui tombol bawah atau tekan P.</div><div><BookOpen size={18} /> {persistent ? 'Progres disimpan otomatis ke akun Telegrammu.' : 'Progres disimpan otomatis di browser ini.'}</div></div>}
       {modal.type === 'phone' && <><div className="phone-tabs" aria-label="Aplikasi ponsel">{phoneTabs.map(({ key, icon: Icon }) =>
         <button key={key} aria-pressed={modal.tab === key} onClick={() => { setIssue(''); setModal({ type: 'phone', tab: key }); }}><Icon size={19} />{key}</button>)}</div>{phoneBody(modal.tab)}</>}
       {modal.type === 'action' && actionBody(modal.object)}
