@@ -4,6 +4,8 @@ import { stations, taskData, type State } from '../../supabase/functions/_shared
 async function objective(page: Page, title: string, portal = false) {
   const dialog = page.getByRole('dialog');
   await expect(dialog).toBeHidden();
+  const location = page.getByTestId('location');
+  const previousLocation = await location.textContent();
   const quest = page.locator('.quest');
   if (await quest.getByRole('button', { name: 'Arahkan', exact: true }).isVisible()) {
     await quest.getByRole('button', { name: 'Arahkan', exact: true }).click();
@@ -12,7 +14,10 @@ async function objective(page: Page, title: string, portal = false) {
     await expect(interact).toBeVisible();
     await interact.click();
   if (!portal) await expect(dialog.getByRole('heading', { name: title, exact: true })).toBeVisible();
-  else await expect(dialog).toBeHidden();
+  else {
+    await expect(location).not.toHaveText(previousLocation!);
+    await expect(dialog).toBeHidden();
+  }
   return dialog;
 }
 

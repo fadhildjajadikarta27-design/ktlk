@@ -22,3 +22,9 @@ jobs:
       - run: npm run build:telegram
       - run: npx playwright install --with-deps chromium
       - run: npm run test:e2e
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: browser-test-diagnostics
+          path: test-results/
+          if-no-files-found: ignore
