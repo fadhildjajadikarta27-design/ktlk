@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
 import { preloadPaintedArt } from './painted';
 import type { WorkPose } from './character';
+import { ambientSway, careerDressing, type Sway } from './ambience';
 import type { GameSession } from '../domain/backend';
 import { shiftStation } from '../../supabase/functions/_shared/game';
 import { groundTexture, objectSprite, personTexture } from './art';
@@ -40,6 +41,8 @@ export class Neighborhood extends Phaser.Scene {
   private stopped = false;
   private hasMap = false;
   private terrainChunks = new Map<string, Phaser.GameObjects.Image>();
+  private swaying: Sway[] = [];
+  private ambientAt = 0;
   private chunkSignature = '';
   private readonly chunkSize = 12;
   private unsubscribe?: () => void;
@@ -90,8 +93,14 @@ export class Neighborhood extends Phaser.Scene {
     this.near = undefined;
     this.hooks.onNear(undefined);
     if (this.map.id !== 'district') this.group.add(groundTexture(this, this.map));
+    this.swaying = [];
     for (const object of [...this.map.decor, ...this.map.foreground, ...this.map.actions.filter(({ art }) => art)]) {
-      this.group.add(objectSprite(this, object));
+      const sprite = objectSprite(this, object);
+      this.group.add(sprite);
+      if (['tree','palm','plant','planter','flag'].includes(object.kind)) this.swaying.push({sprite,phase:object.x*.17+object.y*.31});
+    }
+    if (this.map.id === 'district') for (const object of this.map.actions) {
+      if (object.kind === 'work' && object.key.startsWith('work-')) this.group.add(careerDressing(this,object));
     }
     this.route = this.add.graphics().setDepth(-.5);
     this.base = this.add.graphics().setDepth(99999);
@@ -325,6 +334,15 @@ export class Neighborhood extends Phaser.Scene {
 
   update(_time: number, delta: number) {
     if (!this.hasMap || document.hidden) return;
+    if (_time - this.ambientAt > 100) {
+      this.ambientAt = _time;
+      const reduced=this.session.get().preferences.reducedMotion;
+      const camera=this.cameras.main;
+      for(const {sprite,phase} of this.swaying) {
+        if(Math.abs(sprite.x-this.aim.x)>camera.width/camera.zoom*.65+150||Math.abs(sprite.y-this.aim.y)>camera.height/camera.zoom*.65+150)continue;
+        sprite.setAngle(reduced?0:ambientSway(_time,phase));
+      }
+    }
     if (this.workPose && (_time >= this.workPose.until || this.next || this.path.length || this.session.get().preferences.reducedMotion)) {
       this.workPose = undefined;
       if (!this.next) this.paintPlayer(this.position,false);
@@ -375,10 +393,14 @@ export class Neighborhood extends Phaser.Scene {
           if (!this.pending.length) this.updateNear();
         }).catch(() => {
           if (this.stopped || this.movementEpoch !== epoch) return;
+          const destination=this.intent;
           this.movementEpoch++;
+          const recoveryEpoch=this.movementEpoch;
           this.pending = [];
           this.recoverPosition();
-          void this.session.sync().catch(() => undefined);
+          void this.session.sync().then(() => {
+            if(destination && this.movementEpoch===recoveryEpoch && !this.locked && !this.path.length && !this.intent && !document.hidden) this.guide(destination);
+          }).catch(() => undefined);
         });
       }
     }

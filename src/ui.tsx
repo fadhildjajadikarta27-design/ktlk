@@ -267,8 +267,14 @@ export function App({ world, session, persistent }: { world: World; session: Gam
     if (!object || key.startsWith('merchant-plot-')) return;
     setNav(key);
     close();
-    if (modal) scene.current?.lock(inactive || offline || document.hidden);
-    scene.current?.guide(object);
+    if (modal) {
+      const instance=scene.current;
+      window.requestAnimationFrame(() => {
+        if (scene.current !== instance || inactive || offline || document.hidden) return;
+        instance?.lock(false);
+        instance?.guide(object);
+      });
+    } else scene.current?.guide(object);
   }
 
   function interact(object: WorldObject) {

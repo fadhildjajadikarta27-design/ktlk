@@ -10,6 +10,7 @@ const ink = '#293a32';
 const gold = '#efc778';
 const terrain = ['#596f5b', '#a3b37b', '#b4bd87', '#bab6a0', '#e6d4af', '#c79c74', '#e0b78c', '#bd8b7c', '#91a77c', '#718e69', '#60725e', '#e3c59a'];
 const seed = (x: number, y: number) => ((Math.imul(x + 113, 374761393) ^ Math.imul(y + 37, 668265263)) >>> 0) % 1000 / 1000;
+const groundBrushes = new Map<string, HTMLCanvasElement>();
 
 function poly(ctx: Canvas, points: V[], fill: string | CanvasGradient, stroke?: string, width = 1) {
   ctx.beginPath();
@@ -54,6 +55,22 @@ function text(ctx: Canvas, x: number, y: number, value: string, size: number, co
   ctx.fillText(value, x, y);
 }
 
+// Bake each paint wash once and reuse it across terrain chunks. No gradients per tile at runtime.
+function groundBrush(color:number,variant:number) {
+  const key=color+':'+variant;
+  const cached=groundBrushes.get(key); if(cached)return cached;
+  const canvas=document.createElement('canvas');canvas.width=66;canvas.height=34;
+  const ctx=canvas.getContext('2d')!;
+  const corners:V[]=[[33,.8],[65.5,17],[33,33.2],[.5,17]];
+  poly(ctx,corners,terrain[color],color>=4&&color<=7?'#83654b24':undefined,.5);
+  ctx.beginPath();corners.forEach(([x,y],i)=>i?ctx.lineTo(x,y):ctx.moveTo(x,y));ctx.closePath();ctx.clip();
+  for(let k=0;k<9;k++){
+    const px=1+seed(variant*11+k,color)*64,py=1+seed(color,variant*13+k)*32,r=5+seed(k,variant)*8;
+    const g=ctx.createRadialGradient(px,py,0,px,py,r);g.addColorStop(0,k%2?'#f7e6b833':'#576e4929');g.addColorStop(1,'#ffffff00');oval(ctx,px,py,r,r*.6,g);
+  }
+  groundBrushes.set(key,canvas);return canvas;
+}
+
 export function groundTexture(scene: Phaser.Scene, map: MapData, x0 = 0, y0 = 0, width = map.width, height = map.height) {
   const key = `terrain-${map.id}-${x0}-${y0}-${width}-${height}`;
   const origin = project(x0, y0);
@@ -76,16 +93,7 @@ export function groundTexture(scene: Phaser.Scene, map: MapData, x0 = 0, y0 = 0,
         const point = project(x, y);
         const a = point.x - left;
         const b = point.y - top;
-        const corners: V[] = [[a, b - 16.2], [a + 32.5, b], [a, b + 16.2], [a - 32.5, b]];
-        poly(ctx, corners, terrain[color], color >= 4 && color <= 7 ? '#83654b24' : undefined, .5);
-        ctx.save(); ctx.beginPath(); corners.forEach(([px,py],i)=>i ? ctx.lineTo(px,py) : ctx.moveTo(px,py)); ctx.closePath(); ctx.clip();
-        for (let k=0;k<4;k++) {
-          const px=a+(seed(x*19+k,y)-.5)*64, py=b+(seed(x,y*17+k)-.5)*32;
-          const blot=ctx.createRadialGradient(px,py,0,px,py,5+seed(k,y)*7);
-          blot.addColorStop(0,k%2?'#f7e6b822':'#576e4920'); blot.addColorStop(1,'#ffffff00');
-          oval(ctx,px,py,11,7,blot);
-        }
-        ctx.restore();
+        ctx.drawImage(groundBrush(color,Math.floor(seed(x,y)*12)),a-33,b-17);
         const noise = seed(x, y);
         if (color === 3 && ((x === 23 && (y < 20 || y > 26) && y % 2 === 0) || (y === 23 && (x < 20 || x > 26) && x % 2 === 0))) {
           const p = (i: number, j: number): V => [a + (i - j) * 32, b + (i + j) * 16];

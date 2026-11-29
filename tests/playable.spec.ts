@@ -19,7 +19,9 @@ test('desktop walks through the full local demo and persists one wage', async ({
   page.on('response', response => { if (response.ok() && response.url().includes('/art/painted/')) painted.add(new URL(response.url()).pathname.split('/').pop()!); });
   page.on('pageerror', (error) => errors.push(error.message));
   page.on('request', (request) => {
-    if (!request.url().startsWith(baseURL! + '/')) commerce.push(request.url());
+    const url=new URL(request.url());
+    // Phaser rasterizes local SVG files via same-origin blob URLs. They are not external network requests.
+    if (url.origin !== new URL(baseURL!).origin && url.protocol !== 'data:') commerce.push(request.url());
   });
   await page.goto('/');
   await playFirstDay(page, () => readState(page), (name) => capture(page, name));

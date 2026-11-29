@@ -346,3 +346,7 @@ kbd { display: inline-grid; place-items: center; min-width: 20px; min-height: 20
 .quest,.map-card { box-shadow: 0 8px 24px #354a3d38; }
 .brand h1 { font-family: Georgia, 'Times New Roman', serif; letter-spacing: .055em; }
 @media(prefers-reduced-motion:reduce){.stage::after{transition:none}}
+
+/* Atmospheric light uses only a composited overlay, never a full-screen canvas redraw. */
+.stage::after { background: radial-gradient(ellipse at 27% 15%,#fff2c41c 0%,transparent 52%),var(--world-light,transparent); }
+@media(prefers-reduced-motion:reduce){.stage::after{transition:none}}

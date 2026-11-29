@@ -7,12 +7,18 @@ async function objective(page: Page, title: string, portal = false) {
   const location = page.getByTestId('location');
   const previousLocation = await location.textContent();
   const quest = page.locator('.quest');
-  if (await quest.getByRole('button', { name: 'Arahkan', exact: true }).isVisible()) {
-    await quest.getByRole('button', { name: 'Arahkan', exact: true }).click();
+  const guide = quest.getByRole('button', { name: 'Arahkan', exact: true });
+  const interact = quest.getByRole('button', { name: 'Interaksi', exact: true });
+  if (await guide.isVisible()) await guide.click();
+  try {
+    await expect(interact, `Reach ${title} from ${previousLocation}`).toBeVisible({ timeout: 15000 });
+  } catch (error) {
+    if (portal && await location.textContent() !== previousLocation) return dialog;
+    // A modal can close while the guide effect is still being applied. Re-issue the real UI action once.
+    if (await guide.isVisible()) await guide.click(); else throw error;
+    await expect(interact, `Reach ${title} from ${previousLocation} after retry`).toBeVisible({ timeout: 30000 });
   }
-    const interact = quest.getByRole('button', { name: 'Interaksi', exact: true });
-    await expect(interact, `Reach ${title} from ${previousLocation}`).toBeVisible({ timeout: 30000 });
-    await interact.click();
+  await interact.click();
   if (!portal) await expect(dialog.getByRole('heading', { name: title, exact: true })).toBeVisible();
   else {
     await expect(location).not.toHaveText(previousLocation!);
