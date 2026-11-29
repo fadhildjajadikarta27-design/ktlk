@@ -2,6 +2,7 @@ import Phaser from 'phaser';
 import { preloadPaintedArt } from './painted';
 import type { WorkPose } from './character';
 import { ambientSway, careerDressing, type Sway } from './ambience';
+import { makeResidents, animateResidents } from './residents';
 import type { GameSession } from '../domain/backend';
 import { shiftStation } from '../../supabase/functions/_shared/game';
 import { groundTexture, objectSprite, personTexture } from './art';
@@ -42,6 +43,9 @@ export class Neighborhood extends Phaser.Scene {
   private hasMap = false;
   private terrainChunks = new Map<string, Phaser.GameObjects.Image>();
   private swaying: Sway[] = [];
+  private residents: ReturnType<typeof makeResidents> = [];
+  private foregroundObjects: Phaser.GameObjects.Image[] = [];
+  private streetView = true;
   private ambientAt = 0;
   private chunkSignature = '';
   private readonly chunkSize = 12;
@@ -94,19 +98,23 @@ export class Neighborhood extends Phaser.Scene {
     this.hooks.onNear(undefined);
     if (this.map.id !== 'district') this.group.add(groundTexture(this, this.map));
     this.swaying = [];
+    this.foregroundObjects = [];
     for (const object of [...this.map.decor, ...this.map.foreground, ...this.map.actions.filter(({ art }) => art)]) {
       const sprite = objectSprite(this, object);
       this.group.add(sprite);
+      if (this.map.id === 'district' && (/House$/.test(object.kind) || ['tree','palm','pavilion'].includes(object.kind))) this.foregroundObjects.push(sprite);
       if (['tree','palm','plant','planter','flag'].includes(object.kind)) this.swaying.push({sprite,phase:object.x*.17+object.y*.31});
     }
     if (this.map.id === 'district') for (const object of this.map.actions) {
       if (object.kind === 'work' && object.key.startsWith('work-')) this.group.add(careerDressing(this,object));
     }
+    this.residents=makeResidents(this,this.map);
+    for (const resident of this.residents) this.group.add(resident.sprite);
     this.route = this.add.graphics().setDepth(-.5);
     this.base = this.add.graphics().setDepth(99999);
     this.group.addMultiple([this.route, this.base]);
     const point = project(this.position.x, this.position.y);
-    this.player = this.add.image(point.x, point.y, personTexture(this, state.character?.gender === 'female' ? 'player-female' : 'player')).setOrigin(.5, 78 / 96);
+    this.player = this.add.image(point.x, point.y, personTexture(this, state.character?.gender === 'female' ? 'player-female' : 'player')).setOrigin(.5, 102 / 116).setScale(.5);
     this.group.add(this.player);
     this.pins = this.map.actions.filter(object => !object.key.startsWith('merchant-plot-')).map((object) => this.addPin(object));
     this.paintPlayer(this.position, false);
@@ -162,11 +170,14 @@ export class Neighborhood extends Phaser.Scene {
 
   private fit() {
     const camera = this.cameras.main;
-    const zoom = Math.max(camera.width < 650 ? .62 : .52, Math.min(1.28, camera.width / (this.map.id === 'district' ? 890 : 750), camera.height / 458));
+    const overview = Math.max(camera.width < 650 ? .62 : .52, Math.min(1.28, camera.width / (this.map.id === 'district' ? 890 : 750), camera.height / 458));
+    const zoom = this.map.id === 'district' && this.streetView ? Math.max(overview,Math.min(2.05, camera.width < 650 ? 1.1 : camera.width / 630, camera.height / 355)) : overview;
     camera.setZoom(zoom);
     this.aim = this.cameraTarget(this.player);
     camera.centerOn(this.aim.x, this.aim.y);
   }
+
+  setStreetView(value:boolean) { this.streetView=value; if(this.hasMap){this.fit();this.updateTerrainChunks();} }
 
   private cameraTarget(point: Point) {
     const camera = this.cameras.main;
@@ -174,20 +185,20 @@ export class Neighborhood extends Phaser.Scene {
     if (this.map.id === 'district') {
       const edgeX = Math.max(0, (this.map.width - 1) * 32 - camera.width / (2 * camera.zoom));
       const edgeY = camera.height / (2 * camera.zoom);
-      return { x: Phaser.Math.Clamp(point.x + (portrait ? 0 : 70), -edgeX, edgeX), y: Phaser.Math.Clamp(point.y - (portrait ? 32 : 57), edgeY, (this.map.width + this.map.height - 2) * 16 - edgeY) };
+      return { x: Phaser.Math.Clamp(point.x + (this.streetView ? 0 : portrait ? 0 : 70), -edgeX, edgeX), y: Phaser.Math.Clamp(point.y - (this.streetView ? 39 : portrait ? 32 : 57), edgeY, (this.map.width + this.map.height - 2) * 16 - edgeY) };
     }
     return { x: point.x * (portrait ? .55 : .27) + (portrait ? 0 : 62), y: 99 + (point.y - 176) * .28 };
   }
 
   private addPin(object: WorldObject): Pin {
     const pos = project(object.x, object.y);
-    const offset = object.art ? -66 : object.kind === 'portal' ? -25 : -19;
+    const offset = object.art ? -102 : object.kind === 'portal' ? -25 : -19;
     const pin = this.add.container(pos.x, pos.y + offset).setDepth(100000 + pos.y);
     const ornament = this.add.graphics();
     ornament.fillStyle(0x243d32, .95).fillCircle(0, 0, object.kind === 'portal' ? 11 : 9);
     ornament.lineStyle(1.3, 0xe8cf94).strokeCircle(0, 0, object.kind === 'portal' ? 11 : 9);
     ornament.fillStyle(0xf1cb74).fillCircle(0, 0, 2.2);
-    const label = this.add.text(0, offset === -66 ? -15 : -17, object.label, {
+    const label = this.add.text(0, object.art ? -12 : -17, object.label, {
       fontFamily: 'system-ui, sans-serif', fontSize: '11px', fontStyle: 'bold',
       color: '#fff2d8', backgroundColor: '#253d32', padding: { x: 7, y: 4 },
     }).setOrigin(.5, 1);
@@ -203,7 +214,7 @@ export class Neighborhood extends Phaser.Scene {
       const focus = key === this.selected || key === this.intent?.key || key === this.near?.key;
       const show = kind === 'station' ? !!next && key === shiftStation(next) : kind === 'work' || kind === 'food' ? !next : true;
       pin.visual.setVisible(show);
-      const social = kind === 'portal' && this.map.id === 'district';
+      const social = kind === 'portal' && this.map.id === 'district' && (!this.streetView || Math.abs(pin.visual.x-this.player.x)<150 && Math.abs(pin.visual.y-this.player.y)<130);
       pin.label.setVisible(focus || social);
       pin.visual.setAlpha(focus || social ? 1 : .76);
     }
@@ -338,6 +349,13 @@ export class Neighborhood extends Phaser.Scene {
       this.ambientAt = _time;
       const reduced=this.session.get().preferences.reducedMotion;
       const camera=this.cameras.main;
+      animateResidents(this.residents,_time,this.aim,camera.width/camera.zoom,camera.height/camera.zoom,reduced);
+      for(const sprite of this.foregroundObjects) {
+        if(Math.abs(sprite.x-this.player.x)>340||Math.abs(sprite.y-this.player.y)>360){if(sprite.alpha!==1)sprite.setAlpha(1);continue;}
+        const b=sprite.getBounds();
+        const covers=sprite.depth>this.player.depth&&b.contains(this.player.x,this.player.y-46);
+        sprite.setAlpha(covers?.36:1);
+      }
       for(const {sprite,phase} of this.swaying) {
         if(Math.abs(sprite.x-this.aim.x)>camera.width/camera.zoom*.65+150||Math.abs(sprite.y-this.aim.y)>camera.height/camera.zoom*.65+150)continue;
         sprite.setAngle(reduced?0:ambientSway(_time,phase));

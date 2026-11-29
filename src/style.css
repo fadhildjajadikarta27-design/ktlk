@@ -350,3 +350,11 @@ kbd { display: inline-grid; place-items: center; min-width: 20px; min-height: 20
 /* Atmospheric light uses only a composited overlay, never a full-screen canvas redraw. */
 .stage::after { background: radial-gradient(ellipse at 27% 15%,#fff2c41c 0%,transparent 52%),var(--world-light,transparent); }
 @media(prefers-reduced-motion:reduce){.stage::after{transition:none}}
+
+/* Cinematic street camera: world is primary, controls stay compact and touchable. */
+.street-camera { border:1px solid #e1c89a85; border-radius:999px; color:#f8e8cc; background:#31483edb; font-size:11px; font-weight:700; min-height:36px; padding:6px 14px; }
+.street-view .location h2 { font-size:clamp(24px,2.7vw,38px); }
+.street-view .quest { background:#263d33df; }
+.street-view .map-card { background:#253e35d9; }
+.street-view::after { background:radial-gradient(ellipse at 22% 7%,#ffe8b52d 0%,transparent 59%),var(--world-light,transparent); box-shadow:inset 0 0 85px -33px #55483c75; }
+@media(max-width:650px){.street-camera{font-size:10px;min-height:36px;padding:5px 9px}.street-view .location h2{font-size:25px}}

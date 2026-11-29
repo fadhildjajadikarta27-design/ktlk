@@ -145,6 +145,7 @@ export function App({ world, session, persistent }: { world: World; session: Gam
   const [inactive, setInactive] = useState(false);
   const [offline, setOffline] = useState(persistent && !navigator.onLine);
   const [collapsed, setCollapsed] = useState(false);
+  const [streetView,setStreetView]=useState(true);
   const [busy, setBusy] = useState(false);
   const canvas = useRef<HTMLDivElement>(null);
   const scene = useRef<Neighborhood | null>(null);
@@ -427,7 +428,7 @@ export function App({ world, session, persistent }: { world: World; session: Gam
       </div>
       <div className="build-tag" role={persistent ? 'status' : undefined}><i /> {offline ? 'TERPUTUS' : persistent ? 'SIMPAN SERVER' : 'DEMO LOKAL'}</div>
     </header>
-    <section className="stage" aria-label="Dunia Kotaloka" style={{ "--world-light": (() => { const hour = Number(timeLabel(state).split(".")[0]); return hour < 6 || hour >= 19 ? "#31486b42" : hour >= 16 ? "#dba45d29" : "transparent"; })() } as import('react').CSSProperties}>
+    <section className={"stage"+(state.location.map === "district" && streetView ? " street-view" : "")} aria-label="Dunia Kotaloka" style={{ "--world-light": (() => { const hour = Number(timeLabel(state).split(".")[0]); return hour < 6 || hour >= 19 ? "#31486b42" : hour >= 16 ? "#dba45d29" : "transparent"; })() } as import('react').CSSProperties}>
       <div ref={canvas} className="canvas-mount" data-testid="world" />
       <div className="location">
         <div className="eyebrow"><MapPin size={13} /> DISTRIK MELATI</div>
@@ -443,7 +444,7 @@ export function App({ world, session, persistent }: { world: World; session: Gam
         </div>
       </aside>
       {message && <div className="toast" role="status"><span><Check size={14} /></span>{message}</div>}
-      <div className="controls-left"><small>Ketuk tujuan untuk bergerak</small></div>
+      <div className="controls-left">{state.location.map === "district" && <button className="street-camera" aria-label="Ubah sudut pandang kamera" aria-pressed={streetView} onClick={() => { const next=!streetView; setStreetView(next); scene.current?.setStreetView(next); }}>{streetView?"Pandangan luas":"Pandangan dekat"}</button>}<small>Ketuk tujuan untuk bergerak</small></div>
       {remainingRest !== null && <div className="rest-status" role="status">Istirahat · {remainingRest} dtk</div>}
       {near && <button className="near-button" onClick={() => scene.current?.activate()}><span>{near.label}</span><ArrowUp size={16} /></button>}
       <button className="map-card" onClick={() => openPhone('Peta')} aria-label="Buka minimap">

@@ -8,7 +8,7 @@ type V = [number, number];
 type Iso = (x: number, y: number, z?: number) => V;
 const ink = '#293a32';
 const gold = '#efc778';
-const terrain = ['#596f5b', '#a3b37b', '#b4bd87', '#bab6a0', '#e6d4af', '#c79c74', '#e0b78c', '#bd8b7c', '#91a77c', '#718e69', '#60725e', '#e3c59a'];
+const terrain = ['#64785c', '#9eaa74', '#aab680', '#b1a28d', '#e4d0ac', '#c79c74', '#e0b78c', '#bd8b7c', '#91a77c', '#718e69', '#60725e', '#e3c59a'];
 const seed = (x: number, y: number) => ((Math.imul(x + 113, 374761393) ^ Math.imul(y + 37, 668265263)) >>> 0) % 1000 / 1000;
 const groundBrushes = new Map<string, HTMLCanvasElement>();
 
@@ -105,7 +105,13 @@ export function groundTexture(scene: Phaser.Scene, map: MapData, x0 = 0, y0 = 0,
           poly(ctx, [p(start, low), p(end, low), p(end, high), p(start, high)], '#e4c486');
         }
         if (map.id === 'district') {
-          for (let i = 0; i < 5; i++) {
+          if (color === 4) {
+            // Warm concrete sidewalk slabs with a thin seam and raised curb highlight.
+            line(ctx,[[a-31,b],[a,b+15],[a+31,b]],'#9b8870a0',1.15);
+            line(ctx,[[a-29,b-1],[a,b+13],[a+29,b-1]],'#fff0d4a0',1.1);
+            line(ctx,[[a-16,b-8],[a+16,b+8]],'#ad99805c',.75);
+          }
+          for (let i = 0; i < (color === 3 ? 2 : 5); i++) {
             const fx = (seed(x * 7 + i, y) - .5) * 39;
             const fy = (seed(x, y * 13 + i) - .5) * 11;
             oval(ctx, a + fx, b + fy, 1 + seed(i, x) * 3, .7, color === 3 ? '#5d635159' : '#f4da8d53');
@@ -114,7 +120,7 @@ export function groundTexture(scene: Phaser.Scene, map: MapData, x0 = 0, y0 = 0,
               if (noise > .9) oval(ctx, a + fx + 2, b + fy - 3, 1.4, 1.25, '#e9c971');
             }
           }
-          if (color === 4) line(ctx, [[a - 27, b], [a, b + 13], [a + 28, b]], '#96734b65');
+          if (color === 3 && noise > .82) line(ctx,[[a-10,b-2],[a-5,b-1],[a+2,b-2]],'#8d806b60',.85);
         } else if (color === 5 || color === 6) {
           for (let i = 1; i <= 3; i++) {
             const start = [a - 22 + i * 5, b - 4 - i] as V;
@@ -440,21 +446,26 @@ function furniture(ctx: Canvas, object: WorldObject) {
 type Style = { shirt: string; shade: string; hair: string; skin: string; trousers: string };
 const characters: Record<string, Style> = {
   'player-female': { shirt: '#cf8066', shade: '#a75a4d', hair: '#34292c', skin: '#db9b6f', trousers: '#46665c' },
-  player: { shirt: '#e3a54e', shade: '#b7753d', hair: '#352b30', skin: '#db9b6f', trousers: '#46665c' },
+  player: { shirt: '#e9e4d5', shade: '#a9aaa0', hair: '#352b30', skin: '#db9b6f', trousers: '#4d657c' },
   landlord: { shirt: '#6e9071', shade: '#4a7058', hair: '#625f51', skin: '#b98761', trousers: '#52654d' },
   gardener: { shirt: '#cf8066', shade: '#a75a4d', hair: '#302e39', skin: '#cb8e62', trousers: '#536849' },
   recruiter: { shirt: '#77958c', shade: '#52766d', hair: '#7c5556', skin: '#e6a77b', trousers: '#485b64' },
   sari: { shirt: '#c3785f', shade: '#a45242', hair: '#8b7247', skin: '#d69a71', trousers: '#6d5350' },
   merchant: { shirt: '#8d9c54', shade: '#6f783f', hair: '#362f34', skin: '#ba835e', trousers: '#485e65' },
   customer: { shirt: '#86a6ab', shade: '#59838b', hair: '#342d37', skin: '#d1956e', trousers: '#69554d' },
+  'resident-1': { shirt: '#c79480', shade: '#9c6d5d', hair: '#41302b', skin: '#db9b6f', trousers: '#65766c' },
+  'resident-2': { shirt: '#8eacb2', shade: '#63818c', hair: '#3f3531', skin: '#d3a17b', trousers: '#a38c63' },
+  'resident-3': { shirt: '#ad7958', shade: '#795a48', hair: '#3c332d', skin: '#bf8c65', trousers: '#766b56' },
+  'resident-4': { shirt: '#e1ddce', shade: '#aca99d', hair: '#392d29', skin: '#e3ac83', trousers: '#6f7777' },
 };
 
 export function personTexture(scene: Phaser.Scene, name: string, direction = 0, frame = 0, job?: WorkPose) {
   const key = ['illustrated-person',name,direction,frame,job ?? 'free'].join('-');
   if (!scene.textures.exists(key)) {
-    const tex = scene.textures.createCanvas(key, 80, 96)!;
-    tex.context.translate(40, 78);
-    paintCharacter(tex.context, characters[name] ?? characters.player, direction, frame, ['player-female','gardener','recruiter'].includes(name), job);
+    const tex = scene.textures.createCanvas(key, 176, 232)!;
+    tex.context.scale(2,2);
+    tex.context.translate(44, 102);
+    paintCharacter(tex.context, characters[name] ?? characters.player, direction, frame, ['player-female','gardener','recruiter','resident-1','resident-4'].includes(name), job);
     tex.refresh();
   }
   return key;
@@ -462,7 +473,7 @@ export function personTexture(scene: Phaser.Scene, name: string, direction = 0, 
 
 export function objectSprite(scene: Phaser.Scene, object: WorldObject) {
   const pos = project(object.x, object.y);
-  if (object.art) return scene.add.image(pos.x, pos.y, personTexture(scene, object.art)).setOrigin(.5, 78 / 96).setDepth(pos.y * 10 + 2);
+  if (object.art) return scene.add.image(pos.x, pos.y, personTexture(scene, object.art)).setOrigin(.5, 102 / 116).setScale(.5).setDepth(pos.y * 10 + 2);
   const painted = paintedSprite(scene, object.kind);
   if (painted && (object.kind === 'tree' || object.kind in buildings)) {
     const tree = object.kind === 'tree';

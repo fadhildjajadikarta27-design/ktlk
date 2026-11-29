@@ -21,42 +21,59 @@ function tool(c:Canvas,job:WorkPose,phase:number){
   }
   c.restore();
 }
-// Four directional views with a stable foot anchor; all motion is cosmetic.
+// Anime-inspired, longer-limbed adult proportions. A fixed foot origin keeps collisions unchanged.
 export function paintCharacter(c:Canvas,p:CharacterPalette,direction:number,frame:number,longHair:boolean,job?:WorkPose){
-  const rear=direction>=2, mirror=direction===1||direction===2;
-  const walk=frame>=1&&frame<=8, angle=walk?(frame-1)*Math.PI/4:0;
-  const stride=walk?Math.sin(angle)*5.2:0, swing=job?Math.sin(frame*Math.PI/2)*2.5:stride;
-  const bounce=walk?Math.abs(Math.sin(angle))*1.6:frame===10?1:0;
+  const rear=direction>=2,mirror=direction===1||direction===2;
+  const walking=frame>=1&&frame<=8,phase=walking?(frame-1)*Math.PI/4:0;
+  const stride=walking?Math.sin(phase)*8:0;
+  const swing=job?Math.sin(frame*Math.PI/2)*3:stride*.75;
+  const bounce=walking?Math.abs(Math.sin(phase))*1.7:frame===10?.8:0;
+  const ink='#4e4139',skinShadow='#a86d52';
   if(mirror)c.scale(-1,1);
-  const shadow=c.createRadialGradient(0,1,0,0,1,18);shadow.addColorStop(0,'#30483970');shadow.addColorStop(1,'#30483900');ellipse(c,0,1,18,7,shadow);
+  const shadow=c.createRadialGradient(3,1,1,3,1,19);
+  shadow.addColorStop(0,'#34453970');shadow.addColorStop(1,'#34453900');
+  ellipse(c,3,1,19,6,shadow);
   c.translate(0,-bounce);
-  if(longHair){shape(c,p.hair,()=>{c.moveTo(-10,-55);c.quadraticCurveTo(-16,-42,-12,-29);c.quadraticCurveTo(1,-24,11,-31);c.quadraticCurveTo(15,-45,8,-54);});}
-  for(const [x,s] of [[-4,-stride],[5,stride]]){
-    stroke(c,'#3c534e',7.2,[[x,-22],[x+s*.55,-12],[x+s,-3+bounce]]);
-    stroke(c,p.trousers,5.2,[[x-1,-21],[x+s*.55-1,-13],[x+s-1,-5+bounce]]);
-    ellipse(c,x+s+1,-2+bounce,5.8,3.4,'#564942');stroke(c,'#ac9273',.7,[[x+s-2,-1+bounce],[x+s+4,-1+bounce]]);
-  }
-  const shirt=shade(c,-12,-39,12,-20,p.shirt,p.shade);
-  shape(c,shirt,()=>{c.moveTo(-5,-43);c.quadraticCurveTo(-12,-42,-14,-33);c.lineTo(-10,-26);c.lineTo(-8,-19);c.quadraticCurveTo(0,-17,9,-20);c.lineTo(10,-28);c.lineTo(14,-33);c.quadraticCurveTo(10,-41,5,-42);});
-  stroke(c,'#fff0cb66',1.1,[[-9,-35],[-8,-28],[-6,-24]]);
-  stroke(c,p.shade,1.25,[[2,-29],[5,-26],[5,-21]]);
-  if(!rear){shape(c,'#ebd8b5',()=>{c.moveTo(-5,-42);c.lineTo(0,-38);c.lineTo(5,-42);c.lineTo(3,-35);c.lineTo(-3,-35);});stroke(c,p.shade,.8,[[0,-35],[1,-22]]);ellipse(c,6,-32,2.5,1.4,'#e5ca8d');}
-  else {shape(c,'#7d8061',()=>{c.moveTo(-6,-37);c.quadraticCurveTo(1,-39,7,-34);c.lineTo(7,-23);c.quadraticCurveTo(0,-20,-6,-23);});stroke(c,'#c8b88b',1.2,[[-4,-30],[5,-30]]);}
-  stroke(c,p.shade,5.6,[[-11,-35],[-14,-28],[-11-swing*.65,-23]]);
-  ellipse(c,-11-swing*.65,-22,2.9,3.2,p.skin);
-  stroke(c,p.shirt,5.8,[[11,-35],[14,-29],[11+swing*.65,-24]]);
-  ellipse(c,11+swing*.65,-23,2.9,3.3,p.skin);
-  ellipse(c,0,-42,4.5,5.5,p.skin);
-  const hair=shade(c,-10,-62,12,-44,'#715342',p.hair);
-  ellipse(c,0,-51,12.5,12.5,hair);
+  const limb=(points:number[][],width:number,color:string)=>{stroke(c,ink,width+1.5,points);stroke(c,color,width,points);};
+  const leg=(x:number,s:number,far:boolean)=>{
+    const lift=walking?Math.max(0,far?Math.cos(phase):-Math.cos(phase))*4:0;
+    const knee=x+s*.45,foot=x+s;
+    limb([[x,-39],[knee,-21-lift*.4],[foot,-5-lift+bounce]],8,far?'#485b60':p.trousers);
+    stroke(c,'#c5c1a64a',1.2,[[x-2,-36],[knee-2,-22],[foot-2,-8-lift+bounce]]);
+    shape(c,ink,()=>{c.moveTo(foot-4,-6-lift+bounce);c.quadraticCurveTo(foot+3,-8-lift+bounce,foot+5,-4-lift+bounce);c.quadraticCurveTo(foot+10,-2-lift+bounce,foot+8,0-lift+bounce);c.lineTo(foot-4,0-lift+bounce);});
+    stroke(c,'#dfd2b9',1.2,[[foot-3,-1-lift+bounce],[foot+7,-1-lift+bounce]]);
+  };
+  leg(-5,-stride,true);leg(5,stride,false);
+  if(longHair){shape(c,p.hair,()=>{c.moveTo(-10,-82);c.quadraticCurveTo(-15,-73,-12,-58);c.quadraticCurveTo(-3,-53,11,-59);c.quadraticCurveTo(13,-74,8,-83);});}
+  // Rear arm is drawn behind the torso.
+  limb([[-10,-62],[-14,-49],[-12-swing,-39]],5.7,skinShadow);
+  const cloth=shade(c,-12,-72,14,-37,p.shirt,p.shade);
+  shape(c,ink,()=>{c.moveTo(-5,-73);c.quadraticCurveTo(-15,-71,-17,-61);c.lineTo(-11,-55);c.lineTo(-10,-40);c.quadraticCurveTo(0,-36,11,-39);c.lineTo(13,-55);c.lineTo(18,-61);c.quadraticCurveTo(15,-70,6,-73);});
+  shape(c,cloth,()=>{c.moveTo(-4,-72);c.quadraticCurveTo(-14,-69,-15.5,-62);c.lineTo(-10,-56);c.lineTo(-8.5,-41);c.quadraticCurveTo(0,-38,9.5,-40);c.lineTo(11.5,-56);c.lineTo(16.4,-62);c.quadraticCurveTo(13,-69,5,-72);});
+  stroke(c,'#f8e8ce70',1.2,[[-10,-66],[-8,-57],[-7,-47]]);
+  stroke(c,p.shade,1.1,[[5,-55],[8,-49],[6,-42]]);
+  if(!rear){stroke(c,ink,1.3,[[-5,-72],[0,-67],[5,-72]]);stroke(c,'#e5d2b288',1.0,[[-4,-71],[0,-67.7],[4,-71]]);}
+  else{shape(c,'#927f64',()=>{c.moveTo(-6,-68);c.quadraticCurveTo(1,-71,7,-66);c.lineTo(7,-49);c.quadraticCurveTo(0,-45,-6,-49);});stroke(c,'#d3b994',1.2,[[-4,-57],[5,-57]]);}
+  const handX=12+swing,handY=-39-(job?4:Math.abs(swing)*.25);
+  limb([[13,-58],[16,-49],[handX,handY]],5.8,p.skin);
+  ellipse(c,handX,handY+1,3.3,3.6,p.skin);
+  stroke(c,skinShadow,.75,[[handX+1,handY],[handX+1,handY+2]]);
+  limb([[0,-72],[0,-76]],6,p.skin);
+  const hair=shade(c,-9,-94,11,-72,'#655044',p.hair);
+  shape(c,ink,()=>{c.moveTo(-10,-86);c.quadraticCurveTo(-10,-95,0,-96);c.quadraticCurveTo(11,-95,12,-86);c.quadraticCurveTo(12,-76,4,-73);c.quadraticCurveTo(-7,-73,-10,-86);});
+  ellipse(c,.4,-85.5,10.5,10.2,hair);
   if(!rear){
-    const face=c.createRadialGradient(-2,-53,1,4,-47,15);face.addColorStop(0,'#f1c7a3');face.addColorStop(1,p.skin);
-    ellipse(c,2,-48.5,10.6,11.1,face);ellipse(c,-8,-48,2.7,3.4,p.skin);
-    shape(c,hair,()=>{c.moveTo(-12,-50);c.quadraticCurveTo(-13,-64,0,-65);c.quadraticCurveTo(12,-64,13,-52);c.quadraticCurveTo(7,-56,5,-57);c.quadraticCurveTo(2,-51,-4,-50);c.lineTo(-4,-55);c.quadraticCurveTo(-8,-52,-9,-44);});
-    stroke(c,'#ad826750',1.25,[[-8,-59],[-3,-62],[2,-62]]);
+    const face=c.createRadialGradient(-2,-88,1,4,-81,12);
+    face.addColorStop(0,'#f0c7a3');face.addColorStop(1,p.skin);
+    shape(c,face,()=>{c.moveTo(-7,-87);c.quadraticCurveTo(-5,-92,5,-90);c.quadraticCurveTo(11,-86,10,-81);c.lineTo(12,-79);c.lineTo(9,-78);c.quadraticCurveTo(7,-74,2,-74);c.quadraticCurveTo(-5,-75,-7,-82);});
+    ellipse(c,-7,-82,2.5,3.1,p.skin);
+    shape(c,hair,()=>{c.moveTo(-10,-84);c.quadraticCurveTo(-12,-94,0,-96);c.quadraticCurveTo(12,-96,12,-86);c.quadraticCurveTo(8,-89,5,-90);c.quadraticCurveTo(1,-85,-4,-85);c.lineTo(-3,-89);c.quadraticCurveTo(-7,-86,-8,-80);});
+    stroke(c,'#b98f694f',1.25,[[-7,-91],[-2,-94],[3,-94]]);
     const blink=frame===10&&!job;
-    for(const x of [0,7.8]){if(blink)stroke(c,'#514238',1,[[x-1,-47],[x+1,-47]]);else ellipse(c,x,-47,1.25,1.65,'#514238');}
-    ellipse(c,-2,-43.5,2.4,1.25,'#c9827066');ellipse(c,10,-44,1.6,1,'#c9827060');stroke(c,'#985d4c',.95,[[4,-42],[6,-41.7],[7,-42]]);
-  }else{stroke(c,'#b58a6460',1.4,[[-8,-55],[-4,-61],[3,-62],[8,-59]]);ellipse(c,10,-47,2.5,3,p.skin);}
-  if(job)tool(c,job,swing);
+    stroke(c,'#4d3b34',1.15,[[2,-85],[5,-85.5]]);
+    if(blink)stroke(c,'#4d3b34',.9,[[3,-82],[5.8,-82]]);else ellipse(c,4.2,-82,1.05,1.5,'#4d3b34');
+    ellipse(c,5.8,-79.5,2.1,.9,'#c9827050');
+    stroke(c,'#985d4c',.8,[[6.3,-77],[8,-77.2]]);
+  }else{stroke(c,'#b68a6455',1.15,[[-7,-91],[-2,-94],[5,-93],[9,-89]]);ellipse(c,9,-82,2.1,2.9,p.skin);}
+  if(job){c.save();c.translate(0,-14);tool(c,job,swing);c.restore();}
 }
