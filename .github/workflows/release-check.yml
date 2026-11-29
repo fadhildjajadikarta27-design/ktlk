@@ -1,7 +1,7 @@
 name: Release checks
 on:
   push:
-    branches: [development, main]
+    branches: [development, main, visual-overhaul]
   pull_request:
     branches: [main]
 permissions:
@@ -20,8 +20,24 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run build:telegram
+      - run: npm run build -- --outDir dist-preview
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kotaloka-playable-local-preview
+          path: dist-preview/
+          if-no-files-found: error
       - run: npx playwright install --with-deps chromium
+      - run: mkdir -p visual-evidence
       - run: npm run test:e2e
+        env:
+          KOTALOKA_SCREENSHOTS: '1'
+          KOTALOKA_SCREENSHOT_DIR: visual-evidence
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: gameplay-visual-evidence
+          path: visual-evidence/
+          if-no-files-found: ignore
       - run: npm run test:persistent
         if: ${{ !cancelled() }}
       - run: node --test tests/gateway.test.mjs

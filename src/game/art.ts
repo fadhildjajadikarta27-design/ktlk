@@ -1,4 +1,6 @@
 import type Phaser from 'phaser';
+import { paintedSprite } from './painted';
+import { paintCharacter, type WorkPose } from './character';
 import { project, type MapData, type WorldObject } from '../../supabase/functions/_shared/world';
 
 type Canvas = CanvasRenderingContext2D;
@@ -6,8 +8,9 @@ type V = [number, number];
 type Iso = (x: number, y: number, z?: number) => V;
 const ink = '#293a32';
 const gold = '#efc778';
-const terrain = ['#405d4b', '#899755', '#9da56a', '#aaa18a', '#ddbf93', '#c38e60', '#d9a575', '#ac7264', '#779362', '#607e55', '#475746', '#daba86'];
+const terrain = ['#64785c', '#9eaa74', '#aab680', '#b1a28d', '#e4d0ac', '#c79c74', '#e0b78c', '#bd8b7c', '#91a77c', '#718e69', '#60725e', '#e3c59a'];
 const seed = (x: number, y: number) => ((Math.imul(x + 113, 374761393) ^ Math.imul(y + 37, 668265263)) >>> 0) % 1000 / 1000;
+const groundBrushes = new Map<string, HTMLCanvasElement>();
 
 function poly(ctx: Canvas, points: V[], fill: string | CanvasGradient, stroke?: string, width = 1) {
   ctx.beginPath();
@@ -52,6 +55,22 @@ function text(ctx: Canvas, x: number, y: number, value: string, size: number, co
   ctx.fillText(value, x, y);
 }
 
+// Bake each paint wash once and reuse it across terrain chunks. No gradients per tile at runtime.
+function groundBrush(color:number,variant:number) {
+  const key=color+':'+variant;
+  const cached=groundBrushes.get(key); if(cached)return cached;
+  const canvas=document.createElement('canvas');canvas.width=66;canvas.height=34;
+  const ctx=canvas.getContext('2d')!;
+  const corners:V[]=[[33,.8],[65.5,17],[33,33.2],[.5,17]];
+  poly(ctx,corners,terrain[color],color>=4&&color<=7?'#83654b24':undefined,.5);
+  ctx.beginPath();corners.forEach(([x,y],i)=>i?ctx.lineTo(x,y):ctx.moveTo(x,y));ctx.closePath();ctx.clip();
+  for(let k=0;k<9;k++){
+    const px=1+seed(variant*11+k,color)*64,py=1+seed(color,variant*13+k)*32,r=5+seed(k,variant)*8;
+    const g=ctx.createRadialGradient(px,py,0,px,py,r);g.addColorStop(0,k%2?'#f7e6b833':'#576e4929');g.addColorStop(1,'#ffffff00');oval(ctx,px,py,r,r*.6,g);
+  }
+  groundBrushes.set(key,canvas);return canvas;
+}
+
 export function groundTexture(scene: Phaser.Scene, map: MapData, x0 = 0, y0 = 0, width = map.width, height = map.height) {
   const key = `terrain-${map.id}-${x0}-${y0}-${width}-${height}`;
   const origin = project(x0, y0);
@@ -74,8 +93,7 @@ export function groundTexture(scene: Phaser.Scene, map: MapData, x0 = 0, y0 = 0,
         const point = project(x, y);
         const a = point.x - left;
         const b = point.y - top;
-        const corners: V[] = [[a, b - 16.2], [a + 32.5, b], [a, b + 16.2], [a - 32.5, b]];
-        poly(ctx, corners, terrain[color], color >= 4 && color <= 7 ? '#83654b48' : undefined, .7);
+        ctx.drawImage(groundBrush(color,Math.floor(seed(x,y)*12)),a-33,b-17);
         const noise = seed(x, y);
         if (color === 3 && ((x === 23 && (y < 20 || y > 26) && y % 2 === 0) || (y === 23 && (x < 20 || x > 26) && x % 2 === 0))) {
           const p = (i: number, j: number): V => [a + (i - j) * 32, b + (i + j) * 16];
@@ -87,7 +105,13 @@ export function groundTexture(scene: Phaser.Scene, map: MapData, x0 = 0, y0 = 0,
           poly(ctx, [p(start, low), p(end, low), p(end, high), p(start, high)], '#e4c486');
         }
         if (map.id === 'district') {
-          for (let i = 0; i < 5; i++) {
+          if (color === 4) {
+            // Warm concrete sidewalk slabs with a thin seam and raised curb highlight.
+            line(ctx,[[a-31,b],[a,b+15],[a+31,b]],'#9b8870a0',1.15);
+            line(ctx,[[a-29,b-1],[a,b+13],[a+29,b-1]],'#fff0d4a0',1.1);
+            line(ctx,[[a-16,b-8],[a+16,b+8]],'#ad99805c',.75);
+          }
+          for (let i = 0; i < (color === 3 ? 2 : 5); i++) {
             const fx = (seed(x * 7 + i, y) - .5) * 39;
             const fy = (seed(x, y * 13 + i) - .5) * 11;
             oval(ctx, a + fx, b + fy, 1 + seed(i, x) * 3, .7, color === 3 ? '#5d635159' : '#f4da8d53');
@@ -96,7 +120,7 @@ export function groundTexture(scene: Phaser.Scene, map: MapData, x0 = 0, y0 = 0,
               if (noise > .9) oval(ctx, a + fx + 2, b + fy - 3, 1.4, 1.25, '#e9c971');
             }
           }
-          if (color === 4) line(ctx, [[a - 27, b], [a, b + 13], [a + 28, b]], '#96734b65');
+          if (color === 3 && noise > .82) line(ctx,[[a-10,b-2],[a-5,b-1],[a+2,b-2]],'#8d806b60',.85);
         } else if (color === 5 || color === 6) {
           for (let i = 1; i <= 3; i++) {
             const start = [a - 22 + i * 5, b - 4 - i] as V;
@@ -248,7 +272,19 @@ function wall(ctx: Canvas, theme = 'kos') {
   const left = (t: number, z: number) => p(0, t, z);
   const right = (t: number, z: number) => p(t, 0, z);
   for (const [index, side] of [left, right].entries()) {
-    poly(ctx, [side(0, 0), side(size, 0), side(size, height), side(0, height)], index ? paper : '#ccad85', border, 2);
+    const wash = ctx.createLinearGradient(...side(0,height), ...side(size,0));
+    wash.addColorStop(0,index ? '#fff0d1' : paper);
+    wash.addColorStop(.6,index ? paper : '#d8ba94');
+    wash.addColorStop(1,index ? '#d8ba94' : '#b6977b');
+    poly(ctx, [side(0, 0), side(size, 0), side(size, height), side(0, height)], wash, border, 1.4);
+    ctx.save();
+    ctx.beginPath(); [side(0,0),side(size,0),side(size,height),side(0,height)].forEach(([x,y],i)=>i?ctx.lineTo(x,y):ctx.moveTo(x,y)); ctx.closePath(); ctx.clip();
+    for(let i=0;i<145;i++){
+      const t=seed(i,index+30)*size,z=seed(index+31,i)*height;
+      const [x,y]=side(t,z);
+      oval(ctx,x,y,1+seed(i,17)*3,.6+seed(i,18),i%3?'#b08d6320':'#fff9e43c');
+    }
+    ctx.restore();
     poly(ctx, [side(0, 0), side(size, 0), side(size, 34), side(0, 34)], dark, border);
     line(ctx, [side(0, 34), side(size, 34)], '#ad875f', 3);
     line(ctx, [side(0, 5), side(size, 5)], '#735540', 6);
@@ -264,10 +300,13 @@ function wall(ctx: Canvas, theme = 'kos') {
   line(ctx, [right(3.69, 61), right(3.69, 109)], '#e1c598', 3);
   line(ctx, [right(2.45, 83), right(4.94, 83)], '#e1c598', 3);
   line(ctx, [right(2.22, 54), right(5.22, 54)], '#f8da9e', 4);
+  // Painted window reflections and cloth folds give the room a layered, lived-in feel.
+  poly(ctx,[right(2.54,105),right(3.04,105),right(2.54,75)],'#f7edd85e');
+  poly(ctx,[right(3.84,103),right(4.18,103),right(3.84,84)],'#f7edd83c');
   if (theme === 'kos') {
     for (const x of [2.40, 4.99]) {
       frame(right, x - .23, x + .23, 55, 114, '#d2a75e');
-      line(ctx, [right(x, 56), right(x, 114)], '#f3cf8a', 2);
+      for(let fold=-2;fold<=2;fold++) line(ctx,[right(x+fold*.065,56),right(x+fold*.035,85),right(x+fold*.065,114)],fold%2?'#f3dcb5':'#b48e60',1.4);
     }
   }
   frame(left, 3.3, 4.38, 62, 103, '#efe0ba', '#77583e');
@@ -301,6 +340,12 @@ function furniture(ctx: Canvas, object: WorldObject) {
     box(ctx, offset(-.33, 1.70, 41), 1.57, .26, 2, ['#e3bc72', '#9d7753', '#806a48']);
     box(ctx, offset(-.23, -.19, 37), 1.38, .58, 9, ['#f7e5b5', '#e4c89a', '#c8a884'], '#c4a680');
     box(ctx, offset(-.46, -.49), 1.83, .18, 58, furniture, wood);
+    const blanket=offset(-.33,.52,42);
+    for(let row=.12;row<1.61;row+=.22) line(ctx,[blanket(.08,row),blanket(.76,row+.025),blanket(1.49,row)],'#d0d4a55c',.85);
+    for(let col=.2;col<1.52;col+=.25) line(ctx,[blanket(col,.08),blanket(col+.018,.8),blanket(col,1.57)],'#385e5750',.7);
+    line(ctx,[blanket(.02,.02),blanket(.02,1.62),blanket(1.54,1.62)],'#e2c38b',1.5);
+    const pillow=offset(-.23,-.19,47);
+    line(ctx,[pillow(.1,.12),pillow(1.24,.12),pillow(1.24,.48)],'#fff0d0',1.6);
     return;
   }
   if (kind === 'slippers') {
@@ -369,6 +414,13 @@ function furniture(ctx: Canvas, object: WorldObject) {
   if (['counter', 'kitchen', 'stove'].includes(kind)) box(ctx, p, width, depth, height - 6, furniture, wood);
   const tabletop: [string, string, string] = kind === 'stove' ? ['#8b9990', '#636b64', '#38443f'] : furniture;
   box(ctx, offset(-.48, -.48, height - 7), width + .11, depth + .11, 8, tabletop, wood);
+  if(kind!=='stove') {
+    const grain=offset(-.48,-.48,height+1);
+    for(let j=.09;j<depth;j+=.13) {
+      const bend=(seed(Math.round(j*100),variant)-.5)*.08;
+      line(ctx,[grain(.08,j),grain(width*.4,j+bend),grain(width*.67,j-bend),grain(width-.03,j)],j%2>.5?'#8a5e4038':'#f5d3a35e',.75);
+    }
+  }
   if (kind === 'desk') {
     box(ctx, offset(-.19, -.22, height), .60, .45, 3, ['#5e806d', '#426853', '#3f6551']);
     box(ctx, offset(.76, -.08, height), .57, .42, 3, ['#e5d5af', '#b8926a', '#a67f60']);
@@ -394,61 +446,26 @@ function furniture(ctx: Canvas, object: WorldObject) {
 type Style = { shirt: string; shade: string; hair: string; skin: string; trousers: string };
 const characters: Record<string, Style> = {
   'player-female': { shirt: '#cf8066', shade: '#a75a4d', hair: '#34292c', skin: '#db9b6f', trousers: '#46665c' },
-  player: { shirt: '#e3a54e', shade: '#b7753d', hair: '#352b30', skin: '#db9b6f', trousers: '#46665c' },
+  player: { shirt: '#e9e4d5', shade: '#a9aaa0', hair: '#352b30', skin: '#db9b6f', trousers: '#4d657c' },
   landlord: { shirt: '#6e9071', shade: '#4a7058', hair: '#625f51', skin: '#b98761', trousers: '#52654d' },
   gardener: { shirt: '#cf8066', shade: '#a75a4d', hair: '#302e39', skin: '#cb8e62', trousers: '#536849' },
   recruiter: { shirt: '#77958c', shade: '#52766d', hair: '#7c5556', skin: '#e6a77b', trousers: '#485b64' },
   sari: { shirt: '#c3785f', shade: '#a45242', hair: '#8b7247', skin: '#d69a71', trousers: '#6d5350' },
   merchant: { shirt: '#8d9c54', shade: '#6f783f', hair: '#362f34', skin: '#ba835e', trousers: '#485e65' },
   customer: { shirt: '#86a6ab', shade: '#59838b', hair: '#342d37', skin: '#d1956e', trousers: '#69554d' },
+  'resident-1': { shirt: '#c79480', shade: '#9c6d5d', hair: '#41302b', skin: '#db9b6f', trousers: '#65766c' },
+  'resident-2': { shirt: '#8eacb2', shade: '#63818c', hair: '#3f3531', skin: '#d3a17b', trousers: '#a38c63' },
+  'resident-3': { shirt: '#ad7958', shade: '#795a48', hair: '#3c332d', skin: '#bf8c65', trousers: '#766b56' },
+  'resident-4': { shirt: '#e1ddce', shade: '#aca99d', hair: '#392d29', skin: '#e3ac83', trousers: '#6f7777' },
 };
 
-function person(ctx: Canvas, style: Style, direction: number, frame: number, longHair = false) {
-  const rear = direction >= 2;
-  const mirror = direction === 1 || direction === 2;
-  const step = frame === 0 ? 0 : [0,3,0,-3,0][frame];
-  const bounce = frame % 2;
-  if (mirror) ctx.scale(-1, 1);
-  oval(ctx, 0, 1, 14, 6, '#26373165');
-  const leg = (x: number, stride: number) => {
-    line(ctx, [[x,-21 + bounce],[x + stride*.5,-12],[x + stride,-3]], style.trousers, 7);
-    oval(ctx, x + stride + 1, -3, 5.7, 3.3, '#443a36');
-  };
-  leg(-4, -step); leg(5, step);
-  poly(ctx, [[-10,-40 + bounce],[6,-43 + bounce],[12,-33],[8,-19],[-8,-19],[-12,-29]], style.shirt, '#694c3e', 1.2);
-  poly(ctx, [[3,-40],[10,-37],[11,-30],[7,-21],[1,-22]], style.shade);
-  line(ctx, [[-10,-34],[-13,-26],[-10 - step*.7,-21]], style.shade, 5.5);
-  line(ctx, [[-10 - step*.7,-22],[-9 - step*.7,-20]], style.skin, 4.3);
-  line(ctx, [[9,-34],[13,-27],[12 + step*.6,-22]], style.shirt, 5);
-  oval(ctx, 12 + step*.6, -21, 2.6, 3.1, style.skin);
-  if (rear) {
-    oval(ctx, 0, -30, 6.2, 9.4, '#6c7650');
-    line(ctx, [[-5,-31],[5,-31]], '#b6a765', 1.6);
-  } else {
-    line(ctx, [[-4,-34],[-2,-23]], '#f3c87d', 1.4);
-    oval(ctx, 4, -31, 2.1, 1.5, gold);
-  }
-  if (longHair) oval(ctx, 0, -39 + bounce, 13, 19, style.hair);
-  oval(ctx, 0, -47 + bounce, 11.9, 11.7, style.hair);
-  if (!rear) {
-    oval(ctx, 2, -45 + bounce, 9.7, 10.5, style.skin);
-    oval(ctx, -7, -45 + bounce, 2.7, 3.1, style.skin);
-    poly(ctx, [[-11,-49 + bounce],[-8,-57 + bounce],[2,-61 + bounce],[9,-56 + bounce],[11,-50 + bounce],[4,-51 + bounce],[-2,-47 + bounce],[-5,-50 + bounce],[-8,-43 + bounce]], style.hair);
-    oval(ctx, .6, -45 + bounce, 1.2, 1.6, '#43342e');
-    oval(ctx, 8.4, -46 + bounce, 1.1, 1.5, '#43342e');
-    line(ctx, [[4,-40 + bounce],[7,-40.5 + bounce]], '#904f43');
-  } else {
-    line(ctx, [[-8,-50],[-2,-55],[5,-54]], '#b489656f', 1.2);
-    oval(ctx, 9, -44 + bounce, 2.5, 3, style.skin);
-  }
-}
-
-export function personTexture(scene: Phaser.Scene, name: string, direction = 0, frame = 0) {
-  const key = [name, direction, frame].join('-');
+export function personTexture(scene: Phaser.Scene, name: string, direction = 0, frame = 0, job?: WorkPose) {
+  const key = ['illustrated-person',name,direction,frame,job ?? 'free'].join('-');
   if (!scene.textures.exists(key)) {
-    const tex = scene.textures.createCanvas(key, 46, 76)!;
-    tex.context.translate(23, 68);
-    person(tex.context, characters[name] ?? characters.player, direction, frame, name === 'player-female');
+    const tex = scene.textures.createCanvas(key, 176, 232)!;
+    tex.context.scale(2,2);
+    tex.context.translate(44, 102);
+    paintCharacter(tex.context, characters[name] ?? characters.player, direction, frame, ['player-female','gardener','recruiter','resident-1','resident-4'].includes(name), job);
     tex.refresh();
   }
   return key;
@@ -456,7 +473,14 @@ export function personTexture(scene: Phaser.Scene, name: string, direction = 0, 
 
 export function objectSprite(scene: Phaser.Scene, object: WorldObject) {
   const pos = project(object.x, object.y);
-  if (object.art) return scene.add.image(pos.x, pos.y, personTexture(scene, object.art)).setOrigin(.5, 68 / 76).setDepth(pos.y * 10 + 2);
+  if (object.art) return scene.add.image(pos.x, pos.y, personTexture(scene, object.art)).setOrigin(.5, 102 / 116).setScale(.5).setDepth(pos.y * 10 + 2);
+  const painted = paintedSprite(scene, object.kind);
+  if (painted && (object.kind === 'tree' || object.kind in buildings)) {
+    const tree = object.kind === 'tree';
+    const scale = tree ? .5 * (.88 + (object.variant ?? 0) * .07) : .5;
+    return scene.add.image(pos.x,pos.y,painted).setOrigin(.5, tree ? 142/206 : 207/360).setScale(scale)
+      .setDepth((pos.y + ((object.w ?? 1) + (object.h ?? 1) - 2) * 16) * 10 + 3);
+  }
   const isWall = object.kind === 'walls';
   const large = object.kind in buildings;
   const key = [object.kind, object.w, object.h, object.theme, object.variant].join('-');

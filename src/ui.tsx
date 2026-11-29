@@ -145,6 +145,7 @@ export function App({ world, session, persistent }: { world: World; session: Gam
   const [inactive, setInactive] = useState(false);
   const [offline, setOffline] = useState(persistent && !navigator.onLine);
   const [collapsed, setCollapsed] = useState(false);
+  const [streetView,setStreetView]=useState(true);
   const [busy, setBusy] = useState(false);
   const canvas = useRef<HTMLDivElement>(null);
   const scene = useRef<Neighborhood | null>(null);
@@ -242,7 +243,7 @@ export function App({ world, session, persistent }: { world: World; session: Gam
     unlockAudio();
     try {
       const result = await session.send(action);
-      if (result.feedback) { setIssue(result.feedback); return; }
+      if (result.feedback) { if(modal) setIssue(result.feedback); else setMessage(result.feedback); return; }
       if (done) { setMessage(done); sound('done', result.state.preferences.sound); }
       if (dismiss) close();
       return result.state;
@@ -263,12 +264,13 @@ export function App({ world, session, persistent }: { world: World; session: Gam
   }
 
   function guide(key: string) {
-    const object = waypoint(world, state.location.map, key);
+    const current = session.get();
+    const object = waypoint(world, current.location.map, key);
     if (!object || key.startsWith('merchant-plot-')) return;
     setNav(key);
+    // Keep the route queued in the scene until the modal/visibility lock is actually released.
+    scene.current?.guide(object,modalOpen || inactive || offline || document.hidden);
     close();
-    if (modal) scene.current?.lock(inactive || offline || document.hidden);
-    scene.current?.guide(object);
   }
 
   function interact(object: WorldObject) {
@@ -297,9 +299,13 @@ export function App({ world, session, persistent }: { world: World; session: Gam
   interaction.current = interact;
 
   function follow() {
-    if (!chosen) { openPhone('Misi'); return; }
-    if (inRange(world[state.location.map], state.location, chosen)) interact(chosen);
-    else guide(nav ?? objective.key!);
+    if(busy || inactive || offline || document.hidden) return;
+    const current=session.get();
+    const key=nav ?? goal(current).key;
+    const target=key ? waypoint(world,current.location.map,key) : undefined;
+    if (!target || !key) { openPhone('Misi'); return; }
+    if (inRange(world[current.location.map], current.location, target)) interact(target);
+    else guide(key);
   }
 
   async function estimate(product: Product, variantId: string, quantity: number) {
@@ -315,6 +321,7 @@ export function App({ world, session, persistent }: { world: World; session: Gam
     if (!shift) return;
     const next = await execute({ type: 'task', station: object.key as Station, choice: answer, shift: shift.id, ordinal: shift.ordinal });
     if (!next) return;
+    if (answer === taskData(shift).correct) scene.current?.playWork(shift.career ?? 'shopkeeper');
     const outcome = next.lastShift;
     if (outcome) {
       sound('done', next.preferences.sound);
@@ -420,7 +427,7 @@ export function App({ world, session, persistent }: { world: World; session: Gam
       </div>
       <div className="build-tag" role={persistent ? 'status' : undefined}><i /> {offline ? 'TERPUTUS' : persistent ? 'SIMPAN SERVER' : 'DEMO LOKAL'}</div>
     </header>
-    <section className="stage" aria-label="Dunia Kotaloka">
+    <section className={"stage"+(state.location.map === "district" && streetView ? " street-view" : "")} aria-label="Dunia Kotaloka" style={{ "--world-light": (() => { const hour = Number(timeLabel(state).split(".")[0]); return hour < 6 || hour >= 19 ? "#31486b42" : hour >= 16 ? "#dba45d29" : "transparent"; })() } as import('react').CSSProperties}>
       <div ref={canvas} className="canvas-mount" data-testid="world" />
       <div className="location">
         <div className="eyebrow"><MapPin size={13} /> DISTRIK MELATI</div>
@@ -432,11 +439,11 @@ export function App({ world, session, persistent }: { world: World; session: Gam
         <div className="quest-body">
           <h3>{objective.title}</h3><p>{objective.detail}</p>
           {countdown !== undefined && <div className="shift-progress"><span>{Math.floor(countdown / 60)}:{String(countdown % 60).padStart(2, '0')}</span><progress aria-label="Sisa waktu shift" max={state.shift ? shiftDuration(state.shift) : rules.shiftDuration} value={countdown} /></div>}
-          <button className="quest-action" onClick={follow}><span><LocateFixed size={15} /> {chosen ? inRange(world[state.location.map], state.location, chosen) ? 'Interaksi' : 'Arahkan' : 'Buka misi'}</span><ArrowRight size={16} /></button>
+          <button className="quest-action" disabled={busy || inactive || offline} onClick={follow}><span><LocateFixed size={15} /> {chosen ? inRange(world[state.location.map], state.location, chosen) ? 'Interaksi' : 'Arahkan' : 'Buka misi'}</span><ArrowRight size={16} /></button>
         </div>
       </aside>
       {message && <div className="toast" role="status"><span><Check size={14} /></span>{message}</div>}
-      <div className="controls-left"><small>Ketuk tujuan untuk bergerak</small></div>
+      <div className="controls-left">{state.location.map === "district" && <button className="street-camera" aria-label="Ubah sudut pandang kamera" aria-pressed={streetView} onClick={() => { const next=!streetView; setStreetView(next); scene.current?.setStreetView(next); }}>{streetView?"Pandangan luas":"Pandangan dekat"}</button>}<small>Ketuk tujuan untuk bergerak</small></div>
       {remainingRest !== null && <div className="rest-status" role="status">Istirahat · {remainingRest} dtk</div>}
       {near && <button className="near-button" onClick={() => scene.current?.activate()}><span>{near.label}</span><ArrowUp size={16} /></button>}
       <button className="map-card" onClick={() => openPhone('Peta')} aria-label="Buka minimap">

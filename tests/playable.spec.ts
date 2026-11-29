@@ -9,18 +9,23 @@ const readState = (page: Page) => page.evaluate((key) => {
 }, storageKey);
 
 async function capture(page: Page, name: string) {
-  if (process.env.KOTALOKA_SCREENSHOTS === '1') await page.screenshot({ path: 'docs/evidence/' + name + '.png' });
+  if (process.env.KOTALOKA_SCREENSHOTS === '1') await page.screenshot({ path: (process.env.KOTALOKA_SCREENSHOT_DIR ?? 'docs/evidence') + '/' + name + '.png' });
 }
 
 test('desktop walks through the full local demo and persists one wage', async ({ page, baseURL }) => {
   const errors: string[] = [];
   const commerce: string[] = [];
+  const painted = new Set<string>();
+  page.on('response', response => { if (response.ok() && response.url().includes('/art/painted/')) painted.add(new URL(response.url()).pathname.split('/').pop()!); });
   page.on('pageerror', (error) => errors.push(error.message));
   page.on('request', (request) => {
-    if (!request.url().startsWith(baseURL! + '/')) commerce.push(request.url());
+    const url=new URL(request.url());
+    // Phaser rasterizes local SVG files via same-origin blob URLs. They are not external network requests.
+    if (url.origin !== new URL(baseURL!).origin && url.protocol !== 'data:') commerce.push(request.url());
   });
   await page.goto('/');
   await playFirstDay(page, () => readState(page), (name) => capture(page, name));
+  expect(painted.size).toBe(8);
   expect(commerce).toEqual([]);
   expect(errors).toEqual([]);
 });
