@@ -177,7 +177,7 @@ export class Neighborhood extends Phaser.Scene {
     camera.centerOn(this.aim.x, this.aim.y);
   }
 
-  setStreetView(value:boolean) { this.streetView=value; if(this.hasMap){this.fit();this.updateTerrainChunks();} }
+  setStreetView(value:boolean) { this.streetView=value; if(this.hasMap){this.fit();this.updateTerrainChunks();this.updatePins();} }
 
   private cameraTarget(point: Point) {
     const camera = this.cameras.main;
@@ -350,6 +350,7 @@ export class Neighborhood extends Phaser.Scene {
       const reduced=this.session.get().preferences.reducedMotion;
       const camera=this.cameras.main;
       animateResidents(this.residents,_time,this.aim,camera.width/camera.zoom,camera.height/camera.zoom,reduced);
+      if (this.map.id === 'district' && this.streetView) this.updatePins();
       for(const sprite of this.foregroundObjects) {
         if(Math.abs(sprite.x-this.player.x)>340||Math.abs(sprite.y-this.player.y)>360){if(sprite.alpha!==1)sprite.setAlpha(1);continue;}
         const b=sprite.getBounds();

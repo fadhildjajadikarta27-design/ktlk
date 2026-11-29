@@ -39,6 +39,8 @@ export function animateResidents(residents:Resident[],time:number,center:Point,v
     r.sprite.setVisible(visible);if(!visible)continue;
     const direction=dx+dy>=0?(dx-dy>=0?0:1):(dx-dy>=0?2:3);
     const frame=reduced||n===1?0:1+Math.floor(time/105)%8;
-    r.sprite.setPosition(pos.x,pos.y).setDepth(pos.y*10+1).setTexture(personTexture(r.sprite.scene,r.name,direction,frame));
+    r.sprite.setPosition(pos.x,pos.y).setDepth(pos.y*10+1);
+    const texture=personTexture(r.sprite.scene,r.name,direction,frame);
+    if(r.sprite.texture.key!==texture)r.sprite.setTexture(texture);
   }
 }
