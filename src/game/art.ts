@@ -76,12 +76,9 @@ export function groundTexture(scene: Phaser.Scene, map: MapData, x0 = 0, y0 = 0,
         const a = point.x - left;
         const b = point.y - top;
         const corners: V[] = [[a, b - 16.2], [a + 32.5, b], [a, b + 16.2], [a - 32.5, b]];
-        const wash = ctx.createLinearGradient(a - 20, b - 15, a + 22, b + 15);
-        wash.addColorStop(0, terrain[color]);
-        wash.addColorStop(1, terrain[color]);
-        poly(ctx, corners, wash, color >= 4 && color <= 7 ? '#83654b24' : undefined, .5);
+        poly(ctx, corners, terrain[color], color >= 4 && color <= 7 ? '#83654b24' : undefined, .5);
         ctx.save(); ctx.beginPath(); corners.forEach(([px,py],i)=>i ? ctx.lineTo(px,py) : ctx.moveTo(px,py)); ctx.closePath(); ctx.clip();
-        for (let k=0;k<9;k++) {
+        for (let k=0;k<4;k++) {
           const px=a+(seed(x*19+k,y)-.5)*64, py=b+(seed(x,y*17+k)-.5)*32;
           const blot=ctx.createRadialGradient(px,py,0,px,py,5+seed(k,y)*7);
           blot.addColorStop(0,k%2?'#f7e6b822':'#576e4920'); blot.addColorStop(1,'#ffffff00');
@@ -260,7 +257,19 @@ function wall(ctx: Canvas, theme = 'kos') {
   const left = (t: number, z: number) => p(0, t, z);
   const right = (t: number, z: number) => p(t, 0, z);
   for (const [index, side] of [left, right].entries()) {
-    poly(ctx, [side(0, 0), side(size, 0), side(size, height), side(0, height)], index ? paper : '#ccad85', border, 2);
+    const wash = ctx.createLinearGradient(...side(0,height), ...side(size,0));
+    wash.addColorStop(0,index ? '#fff0d1' : paper);
+    wash.addColorStop(.6,index ? paper : '#d8ba94');
+    wash.addColorStop(1,index ? '#d8ba94' : '#b6977b');
+    poly(ctx, [side(0, 0), side(size, 0), side(size, height), side(0, height)], wash, border, 1.4);
+    ctx.save();
+    ctx.beginPath(); [side(0,0),side(size,0),side(size,height),side(0,height)].forEach(([x,y],i)=>i?ctx.lineTo(x,y):ctx.moveTo(x,y)); ctx.closePath(); ctx.clip();
+    for(let i=0;i<145;i++){
+      const t=seed(i,index+30)*size,z=seed(index+31,i)*height;
+      const [x,y]=side(t,z);
+      oval(ctx,x,y,1+seed(i,17)*3,.6+seed(i,18),i%3?'#b08d6320':'#fff9e43c');
+    }
+    ctx.restore();
     poly(ctx, [side(0, 0), side(size, 0), side(size, 34), side(0, 34)], dark, border);
     line(ctx, [side(0, 34), side(size, 34)], '#ad875f', 3);
     line(ctx, [side(0, 5), side(size, 5)], '#735540', 6);
@@ -276,10 +285,13 @@ function wall(ctx: Canvas, theme = 'kos') {
   line(ctx, [right(3.69, 61), right(3.69, 109)], '#e1c598', 3);
   line(ctx, [right(2.45, 83), right(4.94, 83)], '#e1c598', 3);
   line(ctx, [right(2.22, 54), right(5.22, 54)], '#f8da9e', 4);
+  // Painted window reflections and cloth folds give the room a layered, lived-in feel.
+  poly(ctx,[right(2.54,105),right(3.04,105),right(2.54,75)],'#f7edd85e');
+  poly(ctx,[right(3.84,103),right(4.18,103),right(3.84,84)],'#f7edd83c');
   if (theme === 'kos') {
     for (const x of [2.40, 4.99]) {
       frame(right, x - .23, x + .23, 55, 114, '#d2a75e');
-      line(ctx, [right(x, 56), right(x, 114)], '#f3cf8a', 2);
+      for(let fold=-2;fold<=2;fold++) line(ctx,[right(x+fold*.065,56),right(x+fold*.035,85),right(x+fold*.065,114)],fold%2?'#f3dcb5':'#b48e60',1.4);
     }
   }
   frame(left, 3.3, 4.38, 62, 103, '#efe0ba', '#77583e');
@@ -313,6 +325,12 @@ function furniture(ctx: Canvas, object: WorldObject) {
     box(ctx, offset(-.33, 1.70, 41), 1.57, .26, 2, ['#e3bc72', '#9d7753', '#806a48']);
     box(ctx, offset(-.23, -.19, 37), 1.38, .58, 9, ['#f7e5b5', '#e4c89a', '#c8a884'], '#c4a680');
     box(ctx, offset(-.46, -.49), 1.83, .18, 58, furniture, wood);
+    const blanket=offset(-.33,.52,42);
+    for(let row=.12;row<1.61;row+=.22) line(ctx,[blanket(.08,row),blanket(.76,row+.025),blanket(1.49,row)],'#d0d4a55c',.85);
+    for(let col=.2;col<1.52;col+=.25) line(ctx,[blanket(col,.08),blanket(col+.018,.8),blanket(col,1.57)],'#385e5750',.7);
+    line(ctx,[blanket(.02,.02),blanket(.02,1.62),blanket(1.54,1.62)],'#e2c38b',1.5);
+    const pillow=offset(-.23,-.19,47);
+    line(ctx,[pillow(.1,.12),pillow(1.24,.12),pillow(1.24,.48)],'#fff0d0',1.6);
     return;
   }
   if (kind === 'slippers') {
@@ -381,6 +399,13 @@ function furniture(ctx: Canvas, object: WorldObject) {
   if (['counter', 'kitchen', 'stove'].includes(kind)) box(ctx, p, width, depth, height - 6, furniture, wood);
   const tabletop: [string, string, string] = kind === 'stove' ? ['#8b9990', '#636b64', '#38443f'] : furniture;
   box(ctx, offset(-.48, -.48, height - 7), width + .11, depth + .11, 8, tabletop, wood);
+  if(kind!=='stove') {
+    const grain=offset(-.48,-.48,height+1);
+    for(let j=.09;j<depth;j+=.13) {
+      const bend=(seed(Math.round(j*100),variant)-.5)*.08;
+      line(ctx,[grain(.08,j),grain(width*.4,j+bend),grain(width*.67,j-bend),grain(width-.03,j)],j%2>.5?'#8a5e4038':'#f5d3a35e',.75);
+    }
+  }
   if (kind === 'desk') {
     box(ctx, offset(-.19, -.22, height), .60, .45, 3, ['#5e806d', '#426853', '#3f6551']);
     box(ctx, offset(.76, -.08, height), .57, .42, 3, ['#e5d5af', '#b8926a', '#a67f60']);

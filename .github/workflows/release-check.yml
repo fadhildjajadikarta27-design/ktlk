@@ -21,7 +21,17 @@ jobs:
       - run: npm test
       - run: npm run build:telegram
       - run: npx playwright install --with-deps chromium
+      - run: mkdir -p visual-evidence
       - run: npm run test:e2e
+        env:
+          KOTALOKA_SCREENSHOTS: '1'
+          KOTALOKA_SCREENSHOT_DIR: visual-evidence
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: gameplay-visual-evidence
+          path: visual-evidence/
+          if-no-files-found: ignore
       - run: npm run test:persistent
         if: ${{ !cancelled() }}
       - run: node --test tests/gateway.test.mjs
