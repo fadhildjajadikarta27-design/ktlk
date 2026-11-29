@@ -29,6 +29,8 @@ export class Neighborhood extends Phaser.Scene {
   private aim: Point = { x: 0, y: 0 };
   private path: Point[] = [];
   private intent?: WorldObject;
+  private deferredGuide?: {map: MapData['id']; object: WorldObject};
+  private lastFrameAt?: number;
   private selected?: string;
   private autoInteract = false;
   private next?: Step;
@@ -91,6 +93,8 @@ export class Neighborhood extends Phaser.Scene {
     this.workPose = undefined;
     this.autoInteract = false;
     this.intent = undefined;
+    this.deferredGuide = undefined;
+    this.lastFrameAt = undefined;
     this.next = undefined;
     this.pending = [];
     this.movementEpoch++;
@@ -226,8 +230,18 @@ export class Neighborhood extends Phaser.Scene {
   }
 
   lock(value: boolean) {
+    const changed = this.locked !== value;
     this.locked = value;
-    if (!value || !this.hasMap) return;
+    if (!this.hasMap) return;
+    if (!value) {
+      const deferred = this.deferredGuide;
+      this.deferredGuide = undefined;
+      if (deferred?.map === this.map.id) this.guide(deferred.object);
+      if (changed) this.lastFrameAt = undefined;
+      return;
+    }
+    if (!changed) return;
+    this.lastFrameAt = undefined;
     this.cancelRoute();
     if (this.next) {
       this.next = undefined;
@@ -246,6 +260,7 @@ export class Neighborhood extends Phaser.Scene {
   private pointer(pointer: Phaser.Input.Pointer) {
     if (this.locked || document.hidden || pointer.rightButtonDown()) return;
     unlockAudio();
+    this.deferredGuide = undefined;
     const camera = this.cameras.main;
     const pos = camera.getWorldPoint(pointer.x, pointer.y);
     const visible = this.pins.filter(({ visual }) => visual.visible);
@@ -272,9 +287,14 @@ export class Neighborhood extends Phaser.Scene {
     this.drawRoute();
   }
 
-  guide(object: WorldObject) {
-    if (!this.hasMap || this.locked) return;
+  guide(object: WorldObject, defer = false) {
+    if (!this.hasMap) return;
     if (object.key.startsWith('merchant-plot-') || !this.map.actions.some(({ key }) => key === object.key)) return;
+    if (defer || this.locked || document.hidden) {
+      this.deferredGuide = {map: this.map.id, object};
+      return;
+    }
+    this.deferredGuide = undefined;
     const path = approach(this.map, this.next?.to ?? this.position, object);
     if (!path) {
       this.hooks.onMessage('Jalur menuju lokasi ini terhalang.');
@@ -344,7 +364,9 @@ export class Neighborhood extends Phaser.Scene {
   }
 
   update(_time: number, delta: number) {
-    if (!this.hasMap || document.hidden) return;
+    if (!this.hasMap || document.hidden) { this.lastFrameAt = undefined; return; }
+    const elapsedFrame = this.lastFrameAt === undefined ? delta : Math.max(0,_time-this.lastFrameAt);
+    this.lastFrameAt = _time;
     if (_time - this.ambientAt > 100) {
       this.ambientAt = _time;
       const reduced=this.session.get().preferences.reducedMotion;
@@ -390,7 +412,9 @@ export class Neighborhood extends Phaser.Scene {
     }
     if (this.next) {
       // Keep travel responsive on slower Telegram WebViews without skipping tile validation.
-      const frameTime = Math.min(delta, 100);
+      // Actual frame time avoids slow-motion travel in throttled WebViews and software-rendered browsers.
+      // The next tile still waits for its own validated movement command; never skip a tile.
+      const frameTime = Math.min(elapsedFrame, 250);
       this.animationTime += frameTime;
       this.next.elapsed = Math.min(this.next.duration, this.next.elapsed + frameTime);
       const { from, to, elapsed } = this.next;
@@ -418,7 +442,7 @@ export class Neighborhood extends Phaser.Scene {
           this.pending = [];
           this.recoverPosition();
           void this.session.sync().then(() => {
-            if(destination && this.movementEpoch===recoveryEpoch && !this.locked && !this.path.length && !this.intent && !document.hidden) this.guide(destination);
+            if(destination && this.movementEpoch===recoveryEpoch && !this.path.length && !this.intent && !this.deferredGuide) this.guide(destination);
           }).catch(() => undefined);
         });
       }

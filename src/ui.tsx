@@ -243,7 +243,7 @@ export function App({ world, session, persistent }: { world: World; session: Gam
     unlockAudio();
     try {
       const result = await session.send(action);
-      if (result.feedback) { setIssue(result.feedback); return; }
+      if (result.feedback) { if(modal) setIssue(result.feedback); else setMessage(result.feedback); return; }
       if (done) { setMessage(done); sound('done', result.state.preferences.sound); }
       if (dismiss) close();
       return result.state;
@@ -264,18 +264,13 @@ export function App({ world, session, persistent }: { world: World; session: Gam
   }
 
   function guide(key: string) {
-    const object = waypoint(world, state.location.map, key);
+    const current = session.get();
+    const object = waypoint(world, current.location.map, key);
     if (!object || key.startsWith('merchant-plot-')) return;
     setNav(key);
+    // Keep the route queued in the scene until the modal/visibility lock is actually released.
+    scene.current?.guide(object,modalOpen || inactive || offline || document.hidden);
     close();
-    if (modal) {
-      const instance=scene.current;
-      window.requestAnimationFrame(() => {
-        if (scene.current !== instance || inactive || offline || document.hidden) return;
-        instance?.lock(false);
-        instance?.guide(object);
-      });
-    } else scene.current?.guide(object);
   }
 
   function interact(object: WorldObject) {
@@ -304,9 +299,13 @@ export function App({ world, session, persistent }: { world: World; session: Gam
   interaction.current = interact;
 
   function follow() {
-    if (!chosen) { openPhone('Misi'); return; }
-    if (inRange(world[state.location.map], state.location, chosen)) interact(chosen);
-    else guide(nav ?? objective.key!);
+    if(busy || inactive || offline || document.hidden) return;
+    const current=session.get();
+    const key=nav ?? goal(current).key;
+    const target=key ? waypoint(world,current.location.map,key) : undefined;
+    if (!target || !key) { openPhone('Misi'); return; }
+    if (inRange(world[current.location.map], current.location, target)) interact(target);
+    else guide(key);
   }
 
   async function estimate(product: Product, variantId: string, quantity: number) {
@@ -440,7 +439,7 @@ export function App({ world, session, persistent }: { world: World; session: Gam
         <div className="quest-body">
           <h3>{objective.title}</h3><p>{objective.detail}</p>
           {countdown !== undefined && <div className="shift-progress"><span>{Math.floor(countdown / 60)}:{String(countdown % 60).padStart(2, '0')}</span><progress aria-label="Sisa waktu shift" max={state.shift ? shiftDuration(state.shift) : rules.shiftDuration} value={countdown} /></div>}
-          <button className="quest-action" onClick={follow}><span><LocateFixed size={15} /> {chosen ? inRange(world[state.location.map], state.location, chosen) ? 'Interaksi' : 'Arahkan' : 'Buka misi'}</span><ArrowRight size={16} /></button>
+          <button className="quest-action" disabled={busy || inactive || offline} onClick={follow}><span><LocateFixed size={15} /> {chosen ? inRange(world[state.location.map], state.location, chosen) ? 'Interaksi' : 'Arahkan' : 'Buka misi'}</span><ArrowRight size={16} /></button>
         </div>
       </aside>
       {message && <div className="toast" role="status"><span><Check size={14} /></span>{message}</div>}

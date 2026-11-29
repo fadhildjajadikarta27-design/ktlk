@@ -20,6 +20,12 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run build:telegram
+      - run: npm run build -- --outDir dist-preview
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kotaloka-playable-local-preview
+          path: dist-preview/
+          if-no-files-found: error
       - run: npx playwright install --with-deps chromium
       - run: mkdir -p visual-evidence
       - run: npm run test:e2e
