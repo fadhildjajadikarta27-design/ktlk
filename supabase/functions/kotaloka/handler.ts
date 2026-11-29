@@ -55,6 +55,10 @@ async function readJson(request: Request, maxBytes: number): Promise<unknown> {
 }
 
 async function sessionHash(request: Request) {
+  // Telegram embedded browsers may block third-party cookies. An explicit, opaque
+  // session credential is still checked against the signed launch hash in Postgres.
+  const header = request.headers.get('x-kotaloka-session');
+  if (header !== null) return sessionToken.test(header) ? await digest(header) : null;
   const match = request.headers.get('cookie')?.split(';').map((part) => part.trim())
     .find((part) => part.startsWith(cookieName + '='));
   const token = match?.slice(cookieName.length + 1);
@@ -79,7 +83,7 @@ export function createHandler({ world, rpc, token, origin }: { world: World; rpc
       if (request.method === 'POST' && request.headers.get('origin') !== origin) throw new ResponseError(403, 'Asal permintaan ditolak.');
       const previous = await sessionHash(request);
       if (request.method === 'POST' && path.endsWith('/auth/telegram')) {
-        const body = await readJson(request, 12_288) as { initData?: unknown } | null;
+        const body = await readJson(request, 12_288) as { initData?: unknown; transport?: unknown } | null;
         if (typeof body?.initData !== 'string' || body.initData.length > 8192) throw new ResponseError(400, 'Data Telegram tidak valid.');
         const user = await verifyTelegram(body.initData, token, Math.floor(Date.now() / 1000));
         if (!user) throw new ResponseError(401, 'Data Telegram tidak sah atau sudah kedaluwarsa.');
@@ -93,7 +97,7 @@ export function createHandler({ world, rpc, token, origin }: { world: World; rpc
         }) as Saved;
         if (saved.status !== 'ok') throw new ResponseError(401, 'Data Telegram ini sudah digunakan. Buka kembali Kotaloka dari Telegram.');
         const secure = origin.startsWith('https:') ? '; Secure' : '';
-        return json({ state: saved.state }, 200, {
+        return json({ state: saved.state, ...(body.transport === 'header' ? { sessionToken: cookie } : {}) }, 200, {
           'Set-Cookie': cookieName + '=' + cookie + '; Max-Age=' + sessionSeconds + '; Path=' + cookiePath + '; HttpOnly; SameSite=Strict' + secure,
         });
       }

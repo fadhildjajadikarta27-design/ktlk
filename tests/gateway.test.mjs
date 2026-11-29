@@ -24,13 +24,14 @@ test('gateway forwards only allowlisted headers and returns a non-cacheable sess
     assert.equal(init.method, 'POST');
     assert.equal(init.headers.get('origin'), origin);
     assert.equal(init.headers.get('authorization'), null);
+    assert.equal(init.headers.get('x-kotaloka-session'), 'fixture-session');
     assert.equal(init.redirect, 'manual');
     assert.ok(init.signal);
     assert.equal(await new Response(init.body).text(), '{"initData":"fixture"}');
     return Response.json({ state: {} }, { headers: { 'set-cookie': 'kotaloka_session=fixture; HttpOnly; Secure; SameSite=Strict', 'cache-control': 'public' } });
   };
   try {
-    const response = await request('/api/kotaloka/auth/telegram', { method: 'POST', headers: { origin, 'content-type': 'application/json', authorization: 'discard-me' }, body: '{"initData":"fixture"}' });
+    const response = await request('/api/kotaloka/auth/telegram', { method: 'POST', headers: { origin, 'content-type': 'application/json', authorization: 'discard-me', 'x-kotaloka-session': 'fixture-session' }, body: '{"initData":"fixture"}' });
     assert.equal(response.status, 200);
     assert.equal(response.headers.get('cache-control'), 'no-store');
     assert.equal(response.headers.get('x-content-type-options'), 'nosniff');

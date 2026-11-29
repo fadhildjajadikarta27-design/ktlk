@@ -18,7 +18,7 @@ export async function onRequest({ request }) {
   }
   const upstream = 'https://yfkebfmmnduwjnpqzsxr.supabase.co/functions/v1/kotaloka';
   const headers = new Headers();
-  for (const name of ['content-type', 'cookie', 'origin', 'x-kotaloka-launch']) {
+  for (const name of ['content-type', 'cookie', 'origin', 'x-kotaloka-launch', 'x-kotaloka-session']) {
     const value = request.headers.get(name);
     if (value !== null) headers.set(name, value);
   }

@@ -3,16 +3,32 @@ import { digest } from '../../supabase/functions/_shared/telegram';
 import { demoQuote, VersionConflict, type GameBackend, type QuoteInput } from './backend';
 
 const api = '/api/kotaloka';
+const sessionKey = 'kotaloka.session.v2';
+const validToken = (value: unknown): value is string => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
+
+function readSession(launch: string): string | undefined {
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(sessionKey) ?? 'null');
+    if (saved?.launch === launch && validToken(saved.token)) return saved.token;
+  } catch { /* WebViews may disable storage; in-memory sessions still work. */ }
+}
+function writeSession(launch: string, token?: string) {
+  try {
+    if (token) sessionStorage.setItem(sessionKey, JSON.stringify({ launch, token }));
+    else sessionStorage.removeItem(sessionKey);
+  } catch { /* Keep the token in memory. */ }
+}
 
 export class SaveError extends Error {
   constructor(readonly status: number, message: string) { super(message); }
 }
 
-type Reply = Result & { canonical?: State; error?: string };
+type Reply = Result & { canonical?: State; error?: string; sessionToken?: string };
 
-async function request(path: string, launch: string, body?: object): Promise<Reply> {
+async function request(path: string, launch: string, body?: object, token?: string): Promise<Reply> {
   const headers: Record<string, string> = { 'x-kotaloka-launch': launch };
   if (body) headers['content-type'] = 'application/json';
+  if (token) headers['x-kotaloka-session'] = token;
   let response: Response;
   try {
     response = await fetch(api + path, {
@@ -29,32 +45,36 @@ async function request(path: string, launch: string, body?: object): Promise<Rep
 }
 
 export class PersistentBackend implements GameBackend {
-  private constructor(private state: State, private launch: string, private expired: () => void) {}
+  private constructor(private state: State, private launch: string, private expired: () => void, private token?: string) {}
 
   static async connect(initData: string, expired: () => void) {
     if (!initData) throw new SaveError(401, 'Buka Kotaloka dari Telegram untuk masuk.');
     const launch = await digest(initData);
+    let token = readSession(launch);
     let reply: Reply;
     try {
-      reply = await request('/state', launch);
+      reply = await request('/state', launch, undefined, token);
     } catch (error) {
       if (!(error instanceof SaveError) || error.status !== 401) throw error;
-      reply = await request('/auth/telegram', launch, { initData });
+      writeSession(launch);
+      reply = await request('/auth/telegram', launch, { initData, transport: 'header' }, token);
+      token = validToken(reply.sessionToken) ? reply.sessionToken : undefined;
+      writeSession(launch, token);
     }
-    return new PersistentBackend(reply.state, launch, expired);
+    return new PersistentBackend(reply.state, launch, expired, token);
   }
 
   load() { return this.state; }
 
   private failure(error: unknown): never {
-    if (error instanceof SaveError && error.status === 401) this.expired();
+    if (error instanceof SaveError && error.status === 401) { writeSession(this.launch); this.expired(); }
     if (error instanceof VersionConflict && error.canonical.version >= this.state.version) this.state = error.canonical;
     throw error;
   }
 
   async sync() {
     try {
-      const { state } = await request('/state', this.launch);
+      const { state } = await request('/state', this.launch, undefined, this.token);
       if (state.version >= this.state.version) this.state = state;
       return this.state;
     } catch (error) { return this.failure(error); }
@@ -66,11 +86,11 @@ export class PersistentBackend implements GameBackend {
     try {
       let reply: Reply;
       try {
-        reply = await request('/command', this.launch, body);
+        reply = await request('/command', this.launch, body, this.token);
       } catch (error) {
         const checkpoint = command.action.type === 'step' || command.action.type === 'tick';
         if (checkpoint || !(error instanceof SaveError) || error.status < 500 || !navigator.onLine) throw error;
-        reply = await request('/command', this.launch, body);
+        reply = await request('/command', this.launch, body, this.token);
       }
       const canonical = reply.canonical ?? reply.state;
       if (canonical.version >= this.state.version) this.state = canonical;

@@ -71,6 +71,26 @@ describe('Telegram sessions and Postgres saves', () => {
     expect(calls).toBe(0);
   });
 
+  it('supports cookie-blocking WebViews without bypassing session or launch validation', async () => {
+    const launch = signedLaunch(177);
+    const response = await post('/auth/telegram', { initData: launch, transport: 'header' });
+    expect(response.status).toBe(200);
+    expect(response.headers.get('cache-control')).toBe('no-store');
+    const { sessionToken } = await response.json();
+    expect(sessionToken).toMatch(/^[a-f0-9]{64}$/);
+    const headers = { 'X-Kotaloka-Session': sessionToken, 'X-Kotaloka-Launch': await digest(launch) };
+    expect((await saved(headers)).status).toBe(200);
+    expect((await saved({ ...headers, 'X-Kotaloka-Launch': '0'.repeat(64) })).status).toBe(401);
+    expect((await saved({ ...headers, 'X-Kotaloka-Session': '0'.repeat(64) })).status).toBe(401);
+    expect((await saved({ 'X-Kotaloka-Launch': headers['X-Kotaloka-Launch'] })).status).toBe(401);
+    const created = await post('/command', command(0, { type: 'character', name: 'Rara Melati', gender: 'female' }), headers);
+    expect(created.status).toBe(200);
+    expect(await created.json()).toMatchObject({ state: { character: { name: 'Rara Melati' }, version: 1 } });
+    expect((await post('/auth/telegram', { initData: launch, transport: 'header' })).status).toBe(401);
+    const resumed = await saved(headers);
+    expect(await resumed.json()).toMatchObject({ state: { character: { name: 'Rara Melati' } } });
+  });
+
   it('scopes reads and commands to the session and its signed launch', async () => {
     const first = await signIn(signedLaunch(81));
     const second = await signIn(signedLaunch(82));

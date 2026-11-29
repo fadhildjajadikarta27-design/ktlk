@@ -88,6 +88,26 @@ test('signs in, saves gameplay, resumes after reload and reconnects the same acc
   expect(errors).toEqual([]);
 });
 
+test('character creation and reload work when cookies are blocked', async ({ browser, baseURL }) => {
+  const context = await browser.newContext({ ignoreHTTPSErrors: baseURL!.startsWith('https:') });
+  try {
+    const fragment = await webView(context, signedLaunch(account + 2));
+    await context.route('**/api/kotaloka/**', async route => {
+      const headers = { ...route.request().headers() };
+      delete headers.cookie;
+      await route.continue({ headers });
+    });
+    const page = await context.newPage();
+    await page.goto(baseURL! + '/' + fragment);
+    await createCharacter(page);
+    await expect(page.getByTestId('world').locator('canvas')).toBeVisible();
+    await context.clearCookies();
+    await page.reload();
+    await expect(page.getByTestId('world').locator('canvas')).toBeVisible();
+    await expect(page.getByText('SIMPAN SERVER')).toBeVisible();
+  } finally { await context.close(); }
+});
+
 test('the HTTPS trial proxies only game API routes', async ({ request, baseURL }) => {
   test.skip(!baseURL?.startsWith('https:'), 'The route allowlist is configured on the trial gateway.');
   const upstream = await request.get('/api/kotaloka/state');
