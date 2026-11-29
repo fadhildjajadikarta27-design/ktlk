@@ -1,4 +1,5 @@
 import Phaser from 'phaser';
+import { preloadPaintedArt } from './painted';
 import type { GameSession } from '../domain/backend';
 import { shiftStation } from '../../supabase/functions/_shared/game';
 import { groundTexture, objectSprite, personTexture } from './art';
@@ -44,6 +45,8 @@ export class Neighborhood extends Phaser.Scene {
   constructor(private world: World, private session: GameSession, private hooks: Hooks) {
     super('neighborhood');
   }
+
+  preload() { preloadPaintedArt(this); }
 
   create() {
     this.stopped = false;
@@ -307,7 +310,7 @@ export class Neighborhood extends Phaser.Scene {
   private paintPlayer(point: Point, walking: boolean) {
     const pos = project(point.x, point.y);
     const moving = walking && !this.session.get().preferences.reducedMotion;
-    const frame = moving ? 1 + Math.floor(this.animationTime / 48) % 4 : 0;
+    const frame = moving ? 1 + Math.floor(this.animationTime / 64) % 8 : 0;
     this.player.setPosition(pos.x, pos.y).setTexture(personTexture(this, this.session.get().character?.gender === 'female' ? 'player-female' : 'player', this.direction, frame)).setDepth(pos.y * 10 + 5);
     this.base.clear();
     this.base.lineStyle(1.3, 0xffd795, .9).strokeEllipse(pos.x, pos.y + 2, 23, 8);
@@ -363,6 +366,10 @@ export class Neighborhood extends Phaser.Scene {
           void this.session.sync().catch(() => undefined);
         });
       }
+    }
+    if (!this.next && !this.session.get().preferences.reducedMotion) {
+      const idleFrame = 9 + Math.floor(_time / 500) % 2;
+      this.player.setTexture(personTexture(this, this.session.get().character?.gender === 'female' ? 'player-female' : 'player', this.direction, idleFrame));
     }
     const target = this.cameraTarget({ x: this.player.x, y: this.player.y });
     const lerp = this.session.get().preferences.reducedMotion ? 1 : Math.min(1, delta * .009);

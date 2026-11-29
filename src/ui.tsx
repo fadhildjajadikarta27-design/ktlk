@@ -420,7 +420,7 @@ export function App({ world, session, persistent }: { world: World; session: Gam
       </div>
       <div className="build-tag" role={persistent ? 'status' : undefined}><i /> {offline ? 'TERPUTUS' : persistent ? 'SIMPAN SERVER' : 'DEMO LOKAL'}</div>
     </header>
-    <section className="stage" aria-label="Dunia Kotaloka">
+    <section className="stage" aria-label="Dunia Kotaloka" style={{ "--world-light": (() => { const hour = Number(timeLabel(state).split(".")[0]); return hour < 6 || hour >= 19 ? "#31486b42" : hour >= 16 ? "#dba45d29" : "transparent"; })() } as import('react').CSSProperties}>
       <div ref={canvas} className="canvas-mount" data-testid="world" />
       <div className="location">
         <div className="eyebrow"><MapPin size={13} /> DISTRIK MELATI</div>

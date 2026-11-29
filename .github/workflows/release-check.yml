@@ -1,7 +1,7 @@
 name: Release checks
 on:
   push:
-    branches: [development, main]
+    branches: [development, main, visual-overhaul]
   pull_request:
     branches: [main]
 permissions:

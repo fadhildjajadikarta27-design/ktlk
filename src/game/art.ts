@@ -1,4 +1,5 @@
 import type Phaser from 'phaser';
+import { paintedSprite } from './painted';
 import { project, type MapData, type WorldObject } from '../../supabase/functions/_shared/world';
 
 type Canvas = CanvasRenderingContext2D;
@@ -6,7 +7,7 @@ type V = [number, number];
 type Iso = (x: number, y: number, z?: number) => V;
 const ink = '#293a32';
 const gold = '#efc778';
-const terrain = ['#405d4b', '#899755', '#9da56a', '#aaa18a', '#ddbf93', '#c38e60', '#d9a575', '#ac7264', '#779362', '#607e55', '#475746', '#daba86'];
+const terrain = ['#596f5b', '#a3b37b', '#b4bd87', '#bab6a0', '#e6d4af', '#c79c74', '#e0b78c', '#bd8b7c', '#91a77c', '#718e69', '#60725e', '#e3c59a'];
 const seed = (x: number, y: number) => ((Math.imul(x + 113, 374761393) ^ Math.imul(y + 37, 668265263)) >>> 0) % 1000 / 1000;
 
 function poly(ctx: Canvas, points: V[], fill: string | CanvasGradient, stroke?: string, width = 1) {
@@ -75,7 +76,18 @@ export function groundTexture(scene: Phaser.Scene, map: MapData, x0 = 0, y0 = 0,
         const a = point.x - left;
         const b = point.y - top;
         const corners: V[] = [[a, b - 16.2], [a + 32.5, b], [a, b + 16.2], [a - 32.5, b]];
-        poly(ctx, corners, terrain[color], color >= 4 && color <= 7 ? '#83654b48' : undefined, .7);
+        const wash = ctx.createLinearGradient(a - 20, b - 15, a + 22, b + 15);
+        wash.addColorStop(0, terrain[color]);
+        wash.addColorStop(1, terrain[color]);
+        poly(ctx, corners, wash, color >= 4 && color <= 7 ? '#83654b24' : undefined, .5);
+        ctx.save(); ctx.beginPath(); corners.forEach(([px,py],i)=>i ? ctx.lineTo(px,py) : ctx.moveTo(px,py)); ctx.closePath(); ctx.clip();
+        for (let k=0;k<9;k++) {
+          const px=a+(seed(x*19+k,y)-.5)*64, py=b+(seed(x,y*17+k)-.5)*32;
+          const blot=ctx.createRadialGradient(px,py,0,px,py,5+seed(k,y)*7);
+          blot.addColorStop(0,k%2?'#f7e6b822':'#576e4920'); blot.addColorStop(1,'#ffffff00');
+          oval(ctx,px,py,11,7,blot);
+        }
+        ctx.restore();
         const noise = seed(x, y);
         if (color === 3 && ((x === 23 && (y < 20 || y > 26) && y % 2 === 0) || (y === 23 && (x < 20 || x > 26) && x % 2 === 0))) {
           const p = (i: number, j: number): V => [a + (i - j) * 32, b + (i + j) * 16];
@@ -406,10 +418,13 @@ const characters: Record<string, Style> = {
 function person(ctx: Canvas, style: Style, direction: number, frame: number, longHair = false) {
   const rear = direction >= 2;
   const mirror = direction === 1 || direction === 2;
-  const step = frame === 0 ? 0 : [0,3,0,-3,0][frame];
-  const bounce = frame % 2;
+  const walking = frame > 0 && frame <= 8;
+  const step = walking ? Math.sin((frame - 1) * Math.PI / 4) * 5 : 0;
+  const bounce = walking ? Math.cos((frame - 1) * Math.PI / 2) * 1.5 : frame === 10 ? 1 : 0;
   if (mirror) ctx.scale(-1, 1);
-  oval(ctx, 0, 1, 14, 6, '#26373165');
+  const soft = ctx.createRadialGradient(0,1,1,0,1,17);
+  soft.addColorStop(0,'#34473d66'); soft.addColorStop(1,'#34473d00');
+  oval(ctx, 0, 1, 17, 7, soft);
   const leg = (x: number, stride: number) => {
     line(ctx, [[x,-21 + bounce],[x + stride*.5,-12],[x + stride,-3]], style.trousers, 7);
     oval(ctx, x + stride + 1, -3, 5.7, 3.3, '#443a36');
@@ -429,9 +444,14 @@ function person(ctx: Canvas, style: Style, direction: number, frame: number, lon
     oval(ctx, 4, -31, 2.1, 1.5, gold);
   }
   if (longHair) oval(ctx, 0, -39 + bounce, 13, 19, style.hair);
-  oval(ctx, 0, -47 + bounce, 11.9, 11.7, style.hair);
+  const hair = ctx.createLinearGradient(-10,-60,10,-40);
+  hair.addColorStop(0,'#685044'); hair.addColorStop(1,style.hair);
+  oval(ctx, 0, -47 + bounce, 11.9, 11.7, hair);
   if (!rear) {
-    oval(ctx, 2, -45 + bounce, 9.7, 10.5, style.skin);
+    const skin=ctx.createRadialGradient(-2,-50+bounce,1,3,-45+bounce,13);
+    skin.addColorStop(0,'#f1c6a1'); skin.addColorStop(1,style.skin);
+    oval(ctx, 2, -45 + bounce, 9.7, 10.5, skin);
+    oval(ctx, -2, -41 + bounce, 2.6, 1.3, '#c9827066');
     oval(ctx, -7, -45 + bounce, 2.7, 3.1, style.skin);
     poly(ctx, [[-11,-49 + bounce],[-8,-57 + bounce],[2,-61 + bounce],[9,-56 + bounce],[11,-50 + bounce],[4,-51 + bounce],[-2,-47 + bounce],[-5,-50 + bounce],[-8,-43 + bounce]], style.hair);
     oval(ctx, .6, -45 + bounce, 1.2, 1.6, '#43342e');
@@ -457,6 +477,13 @@ export function personTexture(scene: Phaser.Scene, name: string, direction = 0, 
 export function objectSprite(scene: Phaser.Scene, object: WorldObject) {
   const pos = project(object.x, object.y);
   if (object.art) return scene.add.image(pos.x, pos.y, personTexture(scene, object.art)).setOrigin(.5, 68 / 76).setDepth(pos.y * 10 + 2);
+  const painted = paintedSprite(scene, object.kind);
+  if (painted && (object.kind === 'tree' || object.kind in buildings)) {
+    const tree = object.kind === 'tree';
+    const scale = tree ? .5 * (.88 + (object.variant ?? 0) * .07) : .5;
+    return scene.add.image(pos.x,pos.y,painted).setOrigin(.5, tree ? 142/206 : 207/360).setScale(scale)
+      .setDepth((pos.y + ((object.w ?? 1) + (object.h ?? 1) - 2) * 16) * 10 + 3);
+  }
   const isWall = object.kind === 'walls';
   const large = object.kind in buildings;
   const key = [object.kind, object.w, object.h, object.theme, object.variant].join('-');

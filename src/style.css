@@ -336,3 +336,13 @@ kbd { display: inline-grid; place-items: center; min-width: 20px; min-height: 20
 }
 
 .character-setup{display:grid;gap:16px;width:min(340px,90vw);text-align:left}.character-setup fieldset{display:flex;gap:16px;flex-wrap:wrap;border:1px solid #a79b7c;border-radius:10px;padding:12px}.character-setup label{display:grid;gap:6px}.character-setup fieldset label{display:flex;align-items:center}.character-setup input:not([type=radio]){width:100%;padding:12px;border-radius:8px;border:1px solid #a79b7c;font:inherit}.character-setup button:disabled{opacity:.5}
+
+/* KOTALOKA painted-diorama visual pass; UI geometry remains touch-test compatible. */
+.stage { background: radial-gradient(ellipse at 45% 34%, #c0c7a1 0%, #9cad86 47%, #667d67 100%); }
+.stage::before { background-image: none; }
+.stage::after { box-shadow: inset 0 0 95px -28px #344c3d70; background: var(--world-light, transparent); transition: background 1.4s ease; }
+.topbar,.toolbar { background: linear-gradient(110deg,#334b3d,#293d33); }
+.quest,.map-card,.location { border-color: #c6c49b75; }
+.quest,.map-card { box-shadow: 0 8px 24px #354a3d38; }
+.brand h1 { font-family: Georgia, 'Times New Roman', serif; letter-spacing: .055em; }
+@media(prefers-reduced-motion:reduce){.stage::after{transition:none}}

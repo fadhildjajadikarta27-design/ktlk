@@ -1,0 +1,5 @@
+# KOTALOKA visual overhaul — initial implementation
+
+This branch is an illustration-first visual beta, not the final hand-painted asset pack. Seven independently recolored exterior illustrations and one organic canopy illustration are committed as editable SVG sources, loaded at 2x resolution via Phaser. They use roof/wall gradients, individual shingles, soft shadows and paper-like grain. Existing procedural artwork remains as a fallback, including interiors and public workstations. The original tile footprint, collision map, portal IDs, authentication, and save schema are unchanged. Character motion now has eight walking frames and two idle frames. Time-of-day tint and softer stage treatment are visual only. Brand plots remain empty.
+
+Validation: use the existing release checks and compare screenshots at desktop and portrait sizes. Native Telegram WebView performance, fully painted interiors, distinct job animations and final character art still require visual QA and further production.
