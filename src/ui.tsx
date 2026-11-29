@@ -315,6 +315,7 @@ export function App({ world, session, persistent }: { world: World; session: Gam
     if (!shift) return;
     const next = await execute({ type: 'task', station: object.key as Station, choice: answer, shift: shift.id, ordinal: shift.ordinal });
     if (!next) return;
+    if (answer === taskData(shift).correct) scene.current?.playWork(shift.career ?? 'shopkeeper');
     const outcome = next.lastShift;
     if (outcome) {
       sound('done', next.preferences.sound);

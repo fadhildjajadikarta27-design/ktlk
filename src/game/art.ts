@@ -1,5 +1,6 @@
 import type Phaser from 'phaser';
 import { paintedSprite } from './painted';
+import { paintCharacter, type WorkPose } from './character';
 import { project, type MapData, type WorldObject } from '../../supabase/functions/_shared/world';
 
 type Canvas = CanvasRenderingContext2D;
@@ -440,60 +441,12 @@ const characters: Record<string, Style> = {
   customer: { shirt: '#86a6ab', shade: '#59838b', hair: '#342d37', skin: '#d1956e', trousers: '#69554d' },
 };
 
-function person(ctx: Canvas, style: Style, direction: number, frame: number, longHair = false) {
-  const rear = direction >= 2;
-  const mirror = direction === 1 || direction === 2;
-  const walking = frame > 0 && frame <= 8;
-  const step = walking ? Math.sin((frame - 1) * Math.PI / 4) * 5 : 0;
-  const bounce = walking ? Math.cos((frame - 1) * Math.PI / 2) * 1.5 : frame === 10 ? 1 : 0;
-  if (mirror) ctx.scale(-1, 1);
-  const soft = ctx.createRadialGradient(0,1,1,0,1,17);
-  soft.addColorStop(0,'#34473d66'); soft.addColorStop(1,'#34473d00');
-  oval(ctx, 0, 1, 17, 7, soft);
-  const leg = (x: number, stride: number) => {
-    line(ctx, [[x,-21 + bounce],[x + stride*.5,-12],[x + stride,-3]], style.trousers, 7);
-    oval(ctx, x + stride + 1, -3, 5.7, 3.3, '#443a36');
-  };
-  leg(-4, -step); leg(5, step);
-  poly(ctx, [[-10,-40 + bounce],[6,-43 + bounce],[12,-33],[8,-19],[-8,-19],[-12,-29]], style.shirt, '#694c3e', 1.2);
-  poly(ctx, [[3,-40],[10,-37],[11,-30],[7,-21],[1,-22]], style.shade);
-  line(ctx, [[-10,-34],[-13,-26],[-10 - step*.7,-21]], style.shade, 5.5);
-  line(ctx, [[-10 - step*.7,-22],[-9 - step*.7,-20]], style.skin, 4.3);
-  line(ctx, [[9,-34],[13,-27],[12 + step*.6,-22]], style.shirt, 5);
-  oval(ctx, 12 + step*.6, -21, 2.6, 3.1, style.skin);
-  if (rear) {
-    oval(ctx, 0, -30, 6.2, 9.4, '#6c7650');
-    line(ctx, [[-5,-31],[5,-31]], '#b6a765', 1.6);
-  } else {
-    line(ctx, [[-4,-34],[-2,-23]], '#f3c87d', 1.4);
-    oval(ctx, 4, -31, 2.1, 1.5, gold);
-  }
-  if (longHair) oval(ctx, 0, -39 + bounce, 13, 19, style.hair);
-  const hair = ctx.createLinearGradient(-10,-60,10,-40);
-  hair.addColorStop(0,'#685044'); hair.addColorStop(1,style.hair);
-  oval(ctx, 0, -47 + bounce, 11.9, 11.7, hair);
-  if (!rear) {
-    const skin=ctx.createRadialGradient(-2,-50+bounce,1,3,-45+bounce,13);
-    skin.addColorStop(0,'#f1c6a1'); skin.addColorStop(1,style.skin);
-    oval(ctx, 2, -45 + bounce, 9.7, 10.5, skin);
-    oval(ctx, -2, -41 + bounce, 2.6, 1.3, '#c9827066');
-    oval(ctx, -7, -45 + bounce, 2.7, 3.1, style.skin);
-    poly(ctx, [[-11,-49 + bounce],[-8,-57 + bounce],[2,-61 + bounce],[9,-56 + bounce],[11,-50 + bounce],[4,-51 + bounce],[-2,-47 + bounce],[-5,-50 + bounce],[-8,-43 + bounce]], style.hair);
-    oval(ctx, .6, -45 + bounce, 1.2, 1.6, '#43342e');
-    oval(ctx, 8.4, -46 + bounce, 1.1, 1.5, '#43342e');
-    line(ctx, [[4,-40 + bounce],[7,-40.5 + bounce]], '#904f43');
-  } else {
-    line(ctx, [[-8,-50],[-2,-55],[5,-54]], '#b489656f', 1.2);
-    oval(ctx, 9, -44 + bounce, 2.5, 3, style.skin);
-  }
-}
-
-export function personTexture(scene: Phaser.Scene, name: string, direction = 0, frame = 0) {
-  const key = [name, direction, frame].join('-');
+export function personTexture(scene: Phaser.Scene, name: string, direction = 0, frame = 0, job?: WorkPose) {
+  const key = ['illustrated-person',name,direction,frame,job ?? 'free'].join('-');
   if (!scene.textures.exists(key)) {
-    const tex = scene.textures.createCanvas(key, 46, 76)!;
-    tex.context.translate(23, 68);
-    person(tex.context, characters[name] ?? characters.player, direction, frame, name === 'player-female');
+    const tex = scene.textures.createCanvas(key, 80, 96)!;
+    tex.context.translate(40, 78);
+    paintCharacter(tex.context, characters[name] ?? characters.player, direction, frame, ['player-female','gardener','recruiter'].includes(name), job);
     tex.refresh();
   }
   return key;
@@ -501,7 +454,7 @@ export function personTexture(scene: Phaser.Scene, name: string, direction = 0, 
 
 export function objectSprite(scene: Phaser.Scene, object: WorldObject) {
   const pos = project(object.x, object.y);
-  if (object.art) return scene.add.image(pos.x, pos.y, personTexture(scene, object.art)).setOrigin(.5, 68 / 76).setDepth(pos.y * 10 + 2);
+  if (object.art) return scene.add.image(pos.x, pos.y, personTexture(scene, object.art)).setOrigin(.5, 78 / 96).setDepth(pos.y * 10 + 2);
   const painted = paintedSprite(scene, object.kind);
   if (painted && (object.kind === 'tree' || object.kind in buildings)) {
     const tree = object.kind === 'tree';

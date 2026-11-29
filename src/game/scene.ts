@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
 import { preloadPaintedArt } from './painted';
+import type { WorkPose } from './character';
 import type { GameSession } from '../domain/backend';
 import { shiftStation } from '../../supabase/functions/_shared/game';
 import { groundTexture, objectSprite, personTexture } from './art';
@@ -35,6 +36,7 @@ export class Neighborhood extends Phaser.Scene {
   private pending: Point[] = [];
   private movementEpoch = 0;
   private animationTime = 0;
+  private workPose?: {job: WorkPose; until: number};
   private stopped = false;
   private hasMap = false;
   private terrainChunks = new Map<string, Phaser.GameObjects.Image>();
@@ -79,6 +81,7 @@ export class Neighborhood extends Phaser.Scene {
     this.group.clear(true, true);
     this.position = recover(this.map, state.location);
     this.path = [];
+    this.workPose = undefined;
     this.autoInteract = false;
     this.intent = undefined;
     this.next = undefined;
@@ -94,7 +97,7 @@ export class Neighborhood extends Phaser.Scene {
     this.base = this.add.graphics().setDepth(99999);
     this.group.addMultiple([this.route, this.base]);
     const point = project(this.position.x, this.position.y);
-    this.player = this.add.image(point.x, point.y, personTexture(this, state.character?.gender === 'female' ? 'player-female' : 'player')).setOrigin(.5, 68 / 76);
+    this.player = this.add.image(point.x, point.y, personTexture(this, state.character?.gender === 'female' ? 'player-female' : 'player')).setOrigin(.5, 78 / 96);
     this.group.add(this.player);
     this.pins = this.map.actions.filter(object => !object.key.startsWith('merchant-plot-')).map((object) => this.addPin(object));
     this.paintPlayer(this.position, false);
@@ -307,6 +310,10 @@ export class Neighborhood extends Phaser.Scene {
     }
   }
 
+  playWork(job: WorkPose) {
+    if (this.hasMap && !this.session.get().preferences.reducedMotion) this.workPose = {job, until: this.time.now + 1000};
+  }
+
   private paintPlayer(point: Point, walking: boolean) {
     const pos = project(point.x, point.y);
     const moving = walking && !this.session.get().preferences.reducedMotion;
@@ -317,7 +324,15 @@ export class Neighborhood extends Phaser.Scene {
   }
 
   update(_time: number, delta: number) {
-    if (!this.hasMap || this.locked || document.hidden) return;
+    if (!this.hasMap || document.hidden) return;
+    if (this.workPose && (_time >= this.workPose.until || this.next || this.path.length || this.session.get().preferences.reducedMotion)) {
+      this.workPose = undefined;
+      if (!this.next) this.paintPlayer(this.position,false);
+    }
+    if (this.workPose && !this.next) {
+      this.player.setTexture(personTexture(this,this.session.get().character?.gender === 'female' ? 'player-female' : 'player',this.direction,11+Math.floor(_time/140)%4,this.workPose.job));
+    }
+    if (this.locked) return;
     if (!this.next && this.pending.length < 2) {
       const target = this.path.shift();
       if (target && canStep(this.map, this.position, target)) {
@@ -367,7 +382,7 @@ export class Neighborhood extends Phaser.Scene {
         });
       }
     }
-    if (!this.next && !this.session.get().preferences.reducedMotion) {
+    if (!this.next && !this.workPose && !this.session.get().preferences.reducedMotion) {
       const idleFrame = 9 + Math.floor(_time / 500) % 2;
       this.player.setTexture(personTexture(this, this.session.get().character?.gender === 'female' ? 'player-female' : 'player', this.direction, idleFrame));
     }
